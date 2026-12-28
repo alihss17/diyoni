@@ -251,9 +251,15 @@ async function gCreate(){
   await gSetupSheet(ss.spreadsheetId);
   await gLink(ss.spreadsheetId,name);
 }
+/* نافذة اختيار الشيت من جوجل بتطلع برا الشاشة بالصفحات العربية، فبنثبتها بالنص */
+const pickerCss=document.createElement('style');
+pickerCss.textContent='.picker-dialog-bg{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;z-index:2000!important}'+
+  '.picker-dialog{position:fixed!important;top:50%!important;left:50%!important;right:auto!important;transform:translate(-50%,-50%)!important;max-width:100vw;max-height:100vh;direction:ltr;z-index:2001!important}';
+document.head.appendChild(pickerCss);
 async function gPick(){
   const view=new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setMimeTypes('application/vnd.google-apps.spreadsheet');
   new google.picker.PickerBuilder().setDeveloperKey(G_KEY).setAppId(G_APP).setOAuthToken(gToken)
+    .setLocale('ar').setSize(Math.min(1000,window.innerWidth-16),Math.min(620,window.innerHeight-16))
     .addView(view).setCallback(d=>{
       if(d.action!==google.picker.Action.PICKED)return;
       const f=d.docs[0]; gStatus('جاري فحص الشيت...');
