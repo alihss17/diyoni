@@ -1170,16 +1170,7 @@ function viewSettings(){
         :badge('موجودة','pos'))+
       '</span></div></div>';
   }).join(''):empty('inbox','لا توجد عمليات بعد');
-  var syncBox=isEmbedded()
-    ?'<section class="card"><div class="card-head"><h2>المزامنة</h2></div><div class="sync-box">'+
-      '<div class="muted small" id="syncStatusText">'+esc(syncStatusText())+'</div>'+
-      '<div class="sync-actions"><button class="btn primary" data-act="sync-now">'+icon('refresh-cw')+'مزامنة الآن</button></div></div></section>'
-    :'<section class="card"><div class="card-head"><h2>المزامنة</h2></div><div class="sync-box">'+
-      '<div class="muted small" id="syncStatusText">'+esc(syncStatusText())+'</div>'+
-      '<label class="field">رابط النشر<input class="input" id="syncUrl" placeholder="https://script.google.com/macros/s/.../exec" value="'+esc(cfg.url)+'"></label>'+
-      '<label class="field">كلمة السر<input class="input" id="syncToken" type="password" value="'+esc(cfg.token)+'"></label>'+
-      '<div class="sync-actions"><button class="btn primary" data-act="save-sync">'+icon('check')+'حفظ ومزامنة</button>'+
-      '<button class="btn" data-act="sync-now">'+icon('refresh-cw')+'مزامنة الآن</button></div></div></section>';
+  var syncBox='<section class="card"><div class="card-head"><h2>المزامنة</h2></div><div class="sync-box"></div></section>';
   return '<div class="stack">'+syncBox+
     '<section class="card"><div class="card-head"><h2>المظهر</h2></div>'+
     row('الوضع','محلي على هالجهاز بس، ما بيأثر عالمزامنة','<div class="seg">'+
