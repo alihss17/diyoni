@@ -1524,7 +1524,8 @@ function mountSync(){
   var box=$('.sync-box');
   if(!box)return;
   if(!window.DiyoniSync){
-    box.innerHTML='<p class="muted small">المزامنة السحابية غير مفعّلة في هذه النسخة. البيانات محفوظة محلياً على هذا الجهاز، وتقدر تنزّل نسخة احتياطية من قسم البيانات.</p>';
+    var card=box.closest('.card');
+    if(card)card.remove();
     return;
   }
   window.DiyoniSync.render(box);
