@@ -6,16 +6,29 @@ const G_KEY='AIzaSyCMpju3KePsyf_s5Rg9uFKXtJHqppoYTAo';
 const G_APP='880782127672';
 const SYNC_KEYS=['diyoni.db','diyoni.mode','diyoni.palette'];
 const API='https://sheets.googleapis.com/v4/spreadsheets';
-let gToken=null,gClient=null,gPushTimer=null,busy=false,again=false,changes=0,lastError='';
+let gToken=null,gExp=0,renewTried=false,gClient=null,gPushTimer=null,busy=false,again=false,changes=0,lastError='';
 
 const gCfg=()=>{try{return JSON.parse(localStorage.getItem('diyoni_sheet')||'null');}catch(e){return null;}};
 const gSaveCfg=c=>localStorage.setItem('diyoni_sheet',JSON.stringify(c));
 
-/* تسجيل الدخول بينحفظ لنهاية صلاحيته طول ما التطبيق مفتوح */
+/* تسجيل الدخول بينحفظ على الجهاز، وإيميل الحساب عشان التجديد يكون بدون ما تختار الحساب */
 function loadToken(){
-  try{const t=JSON.parse(sessionStorage.getItem('diyoni_token')||'null');if(t&&t.exp>Date.now())gToken=t.value;}catch(e){}
+  try{const t=JSON.parse(localStorage.getItem('diyoni_token')||'null');if(t&&t.exp>Date.now()){gToken=t.value;gExp=t.exp;}}catch(e){}
 }
-function dropToken(){gToken=null;sessionStorage.removeItem('diyoni_token');}
+function saveToken(value,seconds){
+  gToken=value;gExp=Date.now()+(seconds-60)*1000;renewTried=false;
+  localStorage.setItem('diyoni_token',JSON.stringify({value,exp:gExp}));
+}
+function dropToken(){gToken=null;gExp=0;localStorage.removeItem('diyoni_token');}
+const expire=()=>{if(gToken&&Date.now()>=gExp)dropToken();};
+async function rememberEmail(){
+  try{const me=await gApi('https://www.googleapis.com/oauth2/v3/userinfo');if(me.email)localStorage.setItem('diyoni_email',me.email);}catch(e){}
+}
+function askToken(next){
+  gClient._next=next;
+  const email=localStorage.getItem('diyoni_email');
+  gClient.requestAccessToken(email?{prompt:'',login_hint:email}:{prompt:''});
+}
 
 function statusText(){
   const c=gCfg();
@@ -58,8 +71,8 @@ function gInit(){
       callback:res=>{
         const next=gClient._next;gClient._next=null;
         if(res.error){gStatus('ما تم الربط');return;}
-        gToken=res.access_token;lastError='';
-        sessionStorage.setItem('diyoni_token',JSON.stringify({value:gToken,exp:Date.now()+(res.expires_in-60)*1000}));
+        saveToken(res.access_token,res.expires_in);lastError='';
+        rememberEmail();
         refresh();
         if(next)run(next);
       },
@@ -68,9 +81,10 @@ function gInit(){
   return initPromise;
 }
 function gAuth(next){
+  expire();
   if(gToken){run(next);return;}
   if(!gClient){gStatus('لسه بيجهز، استنى ثانية وجرّب');gInit().catch(()=>gStatus('ما قدرنا نوصل لجوجل، تأكد من النت'));return;}
-  gClient._next=next;gClient.requestAccessToken({prompt:''});
+  askToken(next);
 }
 async function run(fn){
   try{await fn();}
@@ -269,6 +283,7 @@ async function gWrite(){
 
 /* المزامنة: بنقرأ الشيت أول، وما بنكتب فوق تعديلات جهاز تاني بدون سؤال */
 async function gSync(){
+  expire();
   const c=gCfg();
   if(!c||!gToken)return;
   if(busy){again=true;return;}
@@ -362,10 +377,18 @@ document.addEventListener('click',e=>{
   const g=b.dataset.g;
   if(g==='off'){
     if(!confirm('نفصل الربط؟ بياناتك بتضل على الجهاز وبالشيت.'))return;
-    localStorage.removeItem('diyoni_sheet');dropToken();lastError='';refresh();return;
+    localStorage.removeItem('diyoni_sheet');localStorage.removeItem('diyoni_email');dropToken();lastError='';refresh();return;
   }
   gAuth({connect:gConnect,pick:gPick,sync:gSync}[g]);
 });
+
+/* إذا خلص الإذن، بنجدده مع أول تنقل بين الصفحات (جوجل بتشترط ضغطة من المستخدم) */
+document.addEventListener('click',e=>{
+  if(!e.target.closest||!e.target.closest('a[href^="#"]'))return;
+  expire();
+  if(gToken||renewTried||!gClient||!navigator.onLine||!gCfg()||!localStorage.getItem('diyoni_email'))return;
+  renewTried=true;askToken(gSync);
+},true);
 
 /* الواجهة بتستخدم هدول */
 window.DiyoniSync={
@@ -388,6 +411,7 @@ window.addEventListener('online',()=>{refresh();if(gToken)queue();});
 window.addEventListener('offline',refresh);
 document.addEventListener('visibilitychange',()=>{const c=gCfg();if(c&&gToken&&(!document.hidden||c.dirty))gSync();});
 loadToken();
+if(gToken&&!localStorage.getItem('diyoni_email'))rememberEmail();
 refresh();
 gInit().catch(()=>{});
 if(gToken&&gCfg())gSync();
