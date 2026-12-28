@@ -1595,9 +1595,6 @@ setTimeout(function(){syncNow(false);},2500);
 setInterval(function(){if(outbox.length)syncNow(false);},120000);
 })();
 </script>
-<script>
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-</script>
-  <script src="sheet.js"></script>
+<script src="sheet.js?v=5"></script>
 </body>
 </html>
