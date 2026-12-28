@@ -229,7 +229,7 @@ a.row:active{background:var(--accent-soft)}
 .export-preview{background:var(--surface-2);border:1px solid var(--line);border-radius:18px;padding:10px;display:grid;place-items:center}
 .export-preview img{width:100%;max-height:56vh;object-fit:contain;border-radius:13px;background:#fff}
 .export-actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.export-actions .btn{padding-inline:8px}
-.toasts{position:fixed;inset-inline:0;top:calc(14px + env(safe-area-inset-top));z-index:150;display:grid;justify-items:center;gap:8px;pointer-events:none;padding:0 12px}
+.toasts{position:fixed;inset-inline:0;top:calc(68px + env(safe-area-inset-top));z-index:150;display:grid;justify-items:center;gap:8px;pointer-events:none;padding:0 12px}
 .toast{position:relative;overflow:hidden;display:flex;align-items:center;gap:11px;background:var(--text);color:var(--bg);padding:12px 17px;border-radius:17px;box-shadow:var(--shadow-lg);animation:toastIn .45s var(--spring) both;max-width:min(350px,92vw);font-weight:700}
 .toast.ok{background:linear-gradient(140deg,#12a06e,#0f8a5f);color:#fff}
 .toast.err{background:linear-gradient(140deg,#e05260,#cc3d4a);color:#fff}
@@ -1190,7 +1190,8 @@ function entryForm(personId,direction){
     field('المبلغ بالشيكل ₪',input('principal_amount','','inputmode="decimal" placeholder="0" class="input amount-big"'),true)+
     field('البيان (اختياري)',input('title','','maxlength="120"'),true)+
     field('ملاحظات (اختياري)','<textarea class="input" name="notes" rows="2" maxlength="500"></textarea>',true)+
-    field('التاريخ',dateField('date',S.today),true),
+    field('التاريخ',dateField('date',S.today))+
+    field('الاستحقاق (اختياري)',dateField('due_date','',true)),
     function(data){
       data.user_id=personId;data.direction=direction;
       mutate('saveDebt',[data],'تمت إضافة العملية بنجاح',function(res){
