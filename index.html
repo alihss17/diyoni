@@ -434,6 +434,9 @@ function normalizeDb(){
   DB.users=(DB.users||[]).map(function(u,i){delete u.email;delete u.role_type;u.currency='ILS';u.deleted_at=u.deleted_at||'';if(typeof u.avatar_color!=='number'||!isFinite(u.avatar_color))u.avatar_color=i%8;return u;});
   DB.debts=(DB.debts||[]).map(function(d){d.currency='ILS';d.deleted_at=d.deleted_at||'';return d;});
   DB.payments=(DB.payments||[]).map(function(p){p.deleted_at=p.deleted_at||'';return p;});
+  DB.users.forEach(function(u){u.created_at=u.created_at||nowIso();u.updated_at=u.updated_at||u.created_at;});
+  DB.debts.forEach(function(d){d.title=d.title||(d.direction==='owed_to_me'?'زدت عليه':'نقصت منه');});
+  DB.payments.forEach(function(p){p.created_at=p.created_at||p.paid_at+'T00:00:00';});
   var st=DB.settings||{};
   DB.settings={mode:st.mode||DEFAULT_SETTINGS.mode,palette:st.palette||DEFAULT_SETTINGS.palette};
 }
@@ -687,11 +690,14 @@ function restoreBackup(file){
         data.Payments.every(function(p){return isText(p.payment_id)&&isText(p.debt_id)&&isText(p.paid_at)&&isFinite(p.amount);});
       if(!ok)throw new Error();
     }catch(e){return toast('الملف مش نسخة احتياطية سليمة لديوني',true);}
-    confirmBox('استرجاع نسخة','رح تستبدل كل البيانات الحالية بمحتوى النسخة ('+peopleCount(data.Users.length)+'). متأكد؟','استرجاع',function(){
+    var linked=window.DiyoniSync&&window.DiyoniSync.state().linked;
+    confirmBox('استرجاع نسخة','رح تستبدل كل البيانات الحالية بمحتوى النسخة ('+peopleCount(data.Users.length)+').'+(linked?' وكمان رح تنكتب فوق بيانات الشيت المربوط.':'')+' متأكد؟','استرجاع',function(){
       var settings={};
       (data.Settings||[]).forEach(function(x){settings[x.key]=x.value;});
       DB={users:data.Users,debts:data.Debts,payments:data.Payments,settings:settings};
-      normalizeDb();saveLocal();setState(localState());closeModal();render(false);
+      normalizeDb();
+      store('diyoni.mode',DB.settings.mode);store('diyoni.palette',DB.settings.palette);
+      saveLocal();setState(localState());applyTheme();closeModal();render(false);
       toast('تم استرجاع النسخة');
     });
   };
