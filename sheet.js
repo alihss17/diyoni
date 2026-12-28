@@ -17,9 +17,11 @@ async function gInit(){
       gToken=res.access_token;
       if(gClient._next){const n=gClient._next;gClient._next=null;n();}
     }});
-  gRender();
 }
-function gAuth(next){gClient._next=next;gClient.requestAccessToken({prompt:gToken?'':'consent'});}
+function gAuth(next){
+  if(!gClient){gStatus('لسه بيجهز، استنى ثانية وجرّب');return;}
+  gClient._next=next;gClient.requestAccessToken({prompt:gToken?'':'consent'});
+}
 async function gApi(url,opt={}){
   const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+gToken,'Content-Type':'application/json',...(opt.headers||{})}});
   if(!r.ok)throw new Error(await r.text());
@@ -28,7 +30,7 @@ async function gApi(url,opt={}){
 function gSnapshot(){
   const o={};
   for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);
-    if(k!=='diyoni_sheet')o[k]=localStorage.getItem(k);}
+    if(k!=='diyoni_sheet'&&k!=='diyoni.syncUrl'&&k!=='diyoni.syncToken')o[k]=localStorage.getItem(k);}
   return JSON.stringify(o);
 }
 async function gPush(){
@@ -73,7 +75,7 @@ async function gCreate(){
     body:JSON.stringify({properties:{title:name}})});
   await gSetupSheet(ss.spreadsheetId);
   gSaveCfg({id:ss.spreadsheetId,name});
-  await gPush(); gRender();
+  await gPush(); gPaint();
 }
 function gPick(){
   const view=new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setMimeTypes('application/vnd.google-apps.spreadsheet');
@@ -87,25 +89,36 @@ function gPick(){
       if(has && confirm('الشيت فيه بيانات. نجيبها على هادا الجهاز؟')){
         location.reload(); return;
       }
-      await gPush(); gRender();
+      await gPush(); gPaint();
     }).build().setVisible(true);
 }
-function gRender(){
-  if(document.getElementById('gSheetCard')){
-    const c=gCfg(); gStatus(c?('مربوط بشيت: '+c.name):'مش مربوط'); return; }
-  const card=document.createElement('div');
-  card.id='gSheetCard';
-  card.style.cssText='background:#fff;border:1px solid #e5e5ea;border-radius:16px;padding:16px;margin:16px;font-family:inherit';
-  card.innerHTML=`<div style="font-weight:700;font-size:17px;margin-bottom:6px">ربط بشيت</div>
-    <div id="gSheetStatus" style="color:#666;font-size:14px;margin-bottom:12px"></div>
-    <button id="gNew" style="background:#2f5fe0;color:#fff;border:0;border-radius:10px;padding:10px 14px;margin-left:8px">إنشاء شيت جديد</button>
-    <button id="gOld" style="background:#eee;border:0;border-radius:10px;padding:10px 14px">ربط شيت موجود</button>`;
-  document.body.appendChild(card);
-  card.querySelector('#gNew').onclick=()=>gAuth(()=>gCreate().catch(e=>gStatus('صار خطأ، جرّب كمان مرة')));
-  card.querySelector('#gOld').onclick=()=>gAuth(()=>gPick());
-  const c=gCfg(); gStatus(c?('مربوط بشيت: '+c.name+' - اضغط إنشاء/ربط للمزامنة'):'مش مربوط');
+function gPaint(){
+  const box=document.querySelector('.sync-box');
+  if(!box||box.dataset.gsheet)return;
+  box.dataset.gsheet='1';
+  const c=gCfg();
+  box.innerHTML=
+    '<div class="muted small" id="gSheetStatus">'+(c?('مربوط بشيت: '+c.name):'اربط حسابك بجوجل شيت عشان بياناتك تتزامن وتضل محفوظة عندك')+'</div>'+
+    '<div class="sync-actions">'+
+    '<button type="button" class="btn primary" id="gNew">إنشاء شيت جديد</button>'+
+    '<button type="button" class="btn" id="gOld">ربط شيت موجود</button>'+
+    (c?'<button type="button" class="btn" id="gSyncNow">مزامنة هسا</button>'+
+       '<button type="button" class="btn danger" id="gUnlink">فك الربط</button>':'')+
+    '</div>';
+  box.querySelector('#gNew').onclick=()=>gAuth(()=>gCreate().catch(()=>gStatus('صار خطأ، جرّب كمان مرة')));
+  box.querySelector('#gOld').onclick=()=>gAuth(()=>gPick());
+  const s=box.querySelector('#gSyncNow');
+  if(s)s.onclick=()=>gAuth(()=>{gStatus('جاري المزامنة...');gPush().catch(()=>gStatus('صار خطأ، جرّب كمان مرة'));});
+  const u=box.querySelector('#gUnlink');
+  if(u)u.onclick=()=>{localStorage.removeItem('diyoni_sheet');delete box.dataset.gsheet;gPaint();};
 }
+new MutationObserver(gPaint).observe(document.body,{childList:true,subtree:true});
+document.addEventListener('click',e=>{
+  const b=e.target.closest&&e.target.closest('#syncBtn');
+  if(b){e.preventDefault();e.stopPropagation();location.hash='settings';}
+},true);
 const _set=localStorage.setItem.bind(localStorage),_del=localStorage.removeItem.bind(localStorage);
 localStorage.setItem=(k,v)=>{_set(k,v);if(k!=='diyoni_sheet')gQueuePush();};
 localStorage.removeItem=k=>{_del(k);if(k!=='diyoni_sheet')gQueuePush();};
+gPaint();
 gInit().catch(()=>{});
