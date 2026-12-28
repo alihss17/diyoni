@@ -29,6 +29,7 @@ svg.lucide{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke
 .num{font-variant-numeric:tabular-nums;direction:ltr;unicode-bidi:isolate;display:inline-block}
 .money{white-space:nowrap}
 body.private .money{filter:blur(7px);user-select:none}
+body.private .export-preview img{filter:blur(14px)}
 .pos{color:var(--pos)}.neg{color:var(--neg)}.zero{color:var(--muted)}
 .muted{color:var(--muted)}.small{font-size:12.5px}
 .cselect-menu,.cdate-menu,.sheet,.seg{scrollbar-width:none;-ms-overflow-style:none}
@@ -251,9 +252,10 @@ a.row:active{background:var(--accent-soft)}
 .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 @media (max-width:820px){.tx{grid-template-columns:40px minmax(0,1fr) 110px 130px auto;gap:10px}}
 @media (max-width:760px){
-.tx{grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"ic info amt" "act bal bal";gap:8px 10px;padding:12px}
+.tx{grid-template-columns:40px minmax(0,1fr) auto;grid-template-areas:"ic info amt" "bal bal act";gap:8px 10px;padding:12px}
 .tx .act{flex-direction:row;flex-wrap:wrap;width:auto;align-self:center}
-.tx .act .icon-btn{width:26px;height:30px}
+.tx .act .icon-btn{width:30px;height:30px}
+.tx .act{justify-content:flex-end;flex-wrap:nowrap}
 .tx .bal{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 10px}
 .stats{grid-template-columns:1fr 1fr}
 .hero{padding:16px}.hero-balance{width:100%;text-align:start}
@@ -267,6 +269,8 @@ a.row:active{background:var(--accent-soft)}
 .palettes{grid-template-columns:1fr 1fr}
 .welcome-steps{grid-template-columns:1fr}
 .export-actions{grid-template-columns:1fr}
+.quick-actions{grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:4px}
+.qa{font-size:11px}.qa svg.lucide{width:44px;height:44px;padding:12px}
 .insight{padding:11px}.insight b{font-size:17px}
 .summary{padding:20px}.summary .split b{font-size:22px}
 }
@@ -369,6 +373,7 @@ function esc(v){return String(v===undefined||v===null?'':v).replace(/[&<>"'`]/g,
 function cents(n){return Math.round(Number(n)*100);}
 function fmt(n){return new Intl.NumberFormat('en-US',{maximumFractionDigits:2}).format(Math.abs(n));}
 function money(n,sign){var s=sign&&n?(n>0?'+':'−'):'';return '<span class="money"><span class="num">'+s+fmt(n)+'</span> <small>₪</small></span>';}
+function secret(n){return document.body.classList.contains('private')?'•••':fmt(n);}
 function tone(n){return n>0?'pos':n<0?'neg':'zero';}
 function stateLabel(n){return n>0?'مدين لي':n<0?'أنا مدين له':'متوازن';}
 function badge(text,cls){return '<span class="badge '+(cls||'')+'">'+esc(text)+'</span>';}
@@ -390,6 +395,7 @@ function store(key,value){
   try{
     if(value===undefined)return localStorage.getItem(key);
     localStorage.setItem(key,value);
+    return value;
   }catch(e){return null;}
 }
 function pad(n){return ('0'+n).slice(-2);}
@@ -414,9 +420,9 @@ function displayPhone(phone){
   var p=phoneParts(phone);
   return '+'+p.prefix+' '+p.number;
 }
-var DB=null,outbox=[],editVersion=0,syncing=false,syncManual=false,syncError='',syncTimer=null,pendingRender=false;
+var DB=null,pendingRender=false;
 var DEFAULT_SETTINGS={mode:'system',palette:'blue'};
-function emptyDb(){return {users:[],debts:[],payments:[],settings:clone(DEFAULT_SETTINGS),canMigrate:false};}
+function emptyDb(){return {users:[],debts:[],payments:[],settings:clone(DEFAULT_SETTINGS)};}
 function normalizeDb(){
   DB.users=(DB.users||[]).map(function(u){delete u.email;delete u.role_type;u.currency='ILS';u.deleted_at=u.deleted_at||'';return u;});
   DB.debts=(DB.debts||[]).map(function(d){d.currency='ILS';d.deleted_at=d.deleted_at||'';return d;});
@@ -444,26 +450,19 @@ function remapLocalIds(){
     if(debtMap[p.debt_id]&&p.debt_id!==debtMap[p.debt_id]){p.debt_id=debtMap[p.debt_id];changed=true;}
     if(userMap[p.user_id]&&p.user_id!==userMap[p.user_id]){p.user_id=userMap[p.user_id];changed=true;}
   });
-  if(!changed)return;
-  var text=JSON.stringify(outbox);
-  [userMap,debtMap,payMap].forEach(function(map){
-    Object.keys(map).sort(function(a,b){return b.length-a.length;}).forEach(function(oldId){
-      text=text.split(oldId).join(map[oldId]);
-    });
-  });
-  outbox=JSON.parse(text);
-  saveLocal();
+  if(changed)saveLocal();
 }
 function loadLocal(){
-  try{
-    DB=JSON.parse(store('diyoni.db')||'null')||emptyDb();
-    outbox=JSON.parse(store('diyoni.outbox')||'[]');
-  }catch(e){DB=emptyDb();outbox=[];}
+  try{DB=JSON.parse(store('diyoni.db')||'null')||emptyDb();}catch(e){DB=emptyDb();}
+  try{localStorage.removeItem('diyoni.outbox');}catch(e){}
   normalizeDb();remapLocalIds();
 }
 function saveLocal(){
-  store('diyoni.db',JSON.stringify(DB));
-  store('diyoni.outbox',JSON.stringify(outbox));
+  if(store('diyoni.db',JSON.stringify(DB))===null){
+    toast('ما قدرنا نحفظ على الجهاز، مساحة المتصفح ممتلئة. نزّل نسخة احتياطية',true);
+    return;
+  }
+  if(window.DiyoniSync)window.DiyoniSync.changed();
 }
 function computeDebts(debts,payments){
   var paid={};
@@ -502,7 +501,7 @@ function localState(){
     if(calc[d.debt_id])d.status=calc[d.debt_id].status;
   });
   return {users:clone(DB.users),debts:debts,payments:clone(DB.payments),
-    settings:clone(DB.settings),today:todayStr(),canMigrate:!!DB.canMigrate};
+    settings:clone(DB.settings),today:todayStr()};
 }
 function parseAmount(v){
   var s=String(v===undefined||v===null?'':v)
@@ -573,7 +572,7 @@ function applyLocal(fn,args){
       user_id:userId,status:'open',created_at:date+nowIso().slice(10),deleted_at:''};
     if(debt)record.created_at=date+String(debt.created_at).slice(10);
     Object.assign(record,{direction:input.direction,
-      title:cleanText(input.title,120)||(input.direction==='owed_to_me'?'زدت عليه':'نقصت منه'),
+      title:(function(t){return !t||t==='زدت عليه'||t==='نقصت منه'?(input.direction==='owed_to_me'?'زدت عليه':'نقصت منه'):t;})(cleanText(input.title,120)),
       principal_amount:amount,currency:'ILS',due_date:input.due_date||'',
       category:cleanText(input.category,40)||'عام',
       notes:cleanText(input.notes,500),updated_at:nowIso()});
@@ -599,7 +598,7 @@ function applyLocal(fn,args){
     var calc=computeDebts(DB.debts.filter(function(d){return !d.deleted_at;}),
       DB.payments.filter(function(p){return !p.deleted_at;}))[debt2.debt_id];
     var allowed=(calc?calc.remaining:0)+(pay?pay.amount:0);
-    if(cents(amount2)>cents(allowed))throw new Error('الدفعة أكبر من المتبقي على هذا القيد ('+allowed+')');
+    if(cents(amount2)>cents(allowed))throw new Error('الدفعة أكبر من المتبقي على هذا القيد ('+secret(allowed)+')');
     var paidAt=input.paid_at||todayStr();
     if(paidAt<String(debt2.created_at).slice(0,10))throw new Error('تاريخ الدفعة قبل تاريخ الدين نفسه');
     var rec=pay||{payment_id:input.payment_id||nextLocalId('df',DB.payments,'payment_id'),
@@ -627,36 +626,17 @@ function applyLocal(fn,args){
   }
   throw new Error('عملية غير مدعومة محلياً');
 }
-function isEmbedded(){return !!(window.google&&google.script&&google.script.run);}
-function syncConfig(){return {url:store('diyoni.syncUrl')||'',token:store('diyoni.syncToken')||''};}
-function syncReady(){return false;}
-function syncStatusText(){
-  if(isEmbedded()){
-    if(syncing)return 'جاري المزامنة...'+(outbox.length?' وباقي '+outbox.length+' تعديل':'');
-    if(!navigator.onLine)return outbox.length?'بدون نت، في '+outbox.length+' تعديل ناطر المزامنة':'بدون نت، وكل إشي محفوظ عالجهاز';
-    if(syncError)return 'تعذرت المزامنة: '+syncError;
-    if(outbox.length)return 'في '+outbox.length+' تعديل، رح يتزامن لحاله بعد شوي';
-    return 'المزامنة التلقائية شغالة ومتزامن';
-  }
-  if(!syncReady())return 'افتح التطبيق من رابط النشر عشان المزامنة تشتغل لحالها';
-  if(syncing)return 'جاري المزامنة...'+(outbox.length?' وباقي '+outbox.length+' تعديل':'');
-  if(!navigator.onLine)return outbox.length?'بدون نت، في '+outbox.length+' تعديل ناطر المزامنة':'بدون نت، وكل إشي محفوظ عالجهاز';
-  if(syncError)return 'تعذرت المزامنة: '+syncError;
-  if(outbox.length)return 'في '+outbox.length+' تعديل، رح يتزامن لحاله بعد شوي';
-  return 'متزامن';
-}
 function updateSyncUI(){
   var btn=$('#syncBtn');
-  if(btn){
-    var name=(syncing&&syncManual)?'refresh-cw':(!syncReady()||!navigator.onLine)?'cloud-off':outbox.length?'cloud-upload':'cloud';
-    btn.innerHTML=icon(name)+(outbox.length&&!syncing?'<span class="dot"></span>':'');
-    btn.title=syncStatusText();icons();
-    var svg=btn.querySelector('svg');
-    if(svg&&syncing&&syncManual)svg.classList.add('spin');
-  }
-  var text=$('#syncStatusText');
-  if(text)text.textContent=syncStatusText();
+  if(!btn)return;
+  var st=window.DiyoniSync?window.DiyoniSync.state():{linked:false,text:'المزامنة'};
+  var name=st.busy?'refresh-cw':(!st.linked||!navigator.onLine)?'cloud-off':st.dirty?'cloud-upload':'cloud';
+  var attention=st.linked&&!st.busy&&(st.dirty||st.error||!st.signedIn);
+  btn.innerHTML=icon(name)+(attention?'<span class="dot"></span>':'');
+  btn.title=st.text;icons();
+  if(st.busy)btn.querySelector('svg').classList.add('spin');
 }
+window.diyoniUpdateSyncUI=updateSyncUI;
 function updateTopIcons(){
   var dark=document.body.dataset.mode==='dark';
   var themeBtn=$('#themeBtn'),privacyBtn=$('#privacyBtn');
@@ -671,88 +651,6 @@ function updateTopIcons(){
   }
   icons();
 }
-function syncFetch(fn,args){
-  args=args||[];
-  if(isEmbedded()){
-    return new Promise(function(resolve,reject){
-      google.script.run
-        .withSuccessHandler(function(res){
-          if(!res||!res.ok)reject(new Error(res&&res.error||'تعذرت المزامنة'));
-          else resolve(res.data);
-        })
-        .withFailureHandler(function(err){
-          reject(new Error(err&&err.message?err.message:'تعذرت المزامنة'));
-        })[fn].apply(null,args);
-    });
-  }
-  var c=syncConfig();
-  return fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body:JSON.stringify({token:c.token,fn:fn,args:args})})
-    .then(function(res){return res.json();})
-    .then(function(res){
-      if(!res||!res.ok)throw new Error(res&&res.error||'تعذرت المزامنة');
-      return res.data;
-    });
-}
-function scheduleSync(){
-  updateSyncUI();clearTimeout(syncTimer);
-  syncTimer=setTimeout(function(){syncNow(false);},10000);
-}
-function adoptServerState(state){
-  var mode=store('diyoni.mode'),palette=store('diyoni.palette');
-  DB={users:state.users||[],debts:state.debts||[],payments:state.payments||[],
-    settings:state.settings||clone(DEFAULT_SETTINGS),canMigrate:!!state.canMigrate};
-  normalizeDb();
-  if(mode)DB.settings.mode=mode;
-  if(palette)DB.settings.palette=palette;
-  remapLocalIds();saveLocal();
-}
-function syncNow(manual){
-  if(syncing)return Promise.resolve();
-  if(!syncReady()){
-    if(manual){go('settings');toast('افتح التطبيق من رابط النشر عشان المزامنة تشتغل لحالها',true);}
-    updateSyncUI();return Promise.resolve();
-  }
-  if(!navigator.onLine){
-    if(manual)toast('ما في نت، التعديلات محفوظة وبتتزامن لما يرجع',true);
-    updateSyncUI();return Promise.resolve();
-  }
-  syncing=true;syncManual=!!manual;syncError='';updateSyncUI();
-  var pushLoop=function(){
-    if(!outbox.length)return Promise.resolve();
-    var op=outbox[0];
-    return syncFetch(op.fn,op.args).then(function(){
-      outbox=outbox.filter(function(o){return o.opId!==op.opId;});
-      saveLocal();updateSyncUI();
-      return pushLoop();
-    }).catch(function(err){
-      if(err&&/غير موجود/.test(err.message||'')){
-        outbox=outbox.filter(function(o){return o.opId!==op.opId;});
-        saveLocal();updateSyncUI();
-        return pushLoop();
-      }
-      throw err;
-    });
-  };
-  return pushLoop().then(function(){
-    var versionAtPull=editVersion;
-    return syncFetch('getState',[]).then(function(state){
-      if(outbox.length||editVersion!==versionAtPull)return;
-      adoptServerState(state);setState(localState());applyTheme();
-      if(document.body.classList.contains('modal-open'))pendingRender=true;
-      else render(true);
-    });
-  }).then(function(){
-    syncing=false;syncManual=false;updateSyncUI();
-    if(outbox.length)scheduleSync();
-    else if(manual)toast('تمت المزامنة بنجاح');
-  }).catch(function(err){
-    syncing=false;syncManual=false;
-    syncError=err&&err.message?err.message:'خطأ بالاتصال';
-    updateSyncUI();
-    if(manual)toast(syncError,true);
-  });
-}
 function server(fn,args,done,fail){
   args=args||[];
   if(fn==='getBackup'){
@@ -762,27 +660,40 @@ function server(fn,args,done,fail){
         return {key:k,value:DB.settings[k],updated_at:nowIso()};
       })});
   }
-  if(fn==='runMigration'){
-    if(!syncReady()||!navigator.onLine)return fail&&fail('الترحيل بده نت ومزامنة شغالة');
-    return syncFetch(fn,args).then(function(data){
-      adoptServerState(data.state);done(data);
-    }).catch(function(err){if(fail)fail(err.message);});
-  }
   try{
     var result=applyLocal(fn,args);
-    editVersion++;
-    outbox.push({opId:uid('OP'),fn:fn,args:clone(args),ts:nowIso()});
     saveLocal();
     done({result:result,state:localState()});
-    scheduleSync();
   }catch(err){if(fail)fail(err.message);}
+}
+function restoreBackup(file){
+  var reader=new FileReader();
+  reader.onload=function(){
+    var data,isText=function(v){return typeof v==='string';};
+    try{
+      data=JSON.parse(reader.result);
+      var ok=data.app==='diyoni'&&
+        data.Users.every(function(u){return isText(u.user_id)&&isText(u.full_name);})&&
+        data.Debts.every(function(d){return isText(d.debt_id)&&isText(d.user_id)&&isText(d.created_at)&&
+          (d.direction==='owed_to_me'||d.direction==='i_owe')&&isFinite(d.principal_amount);})&&
+        data.Payments.every(function(p){return isText(p.payment_id)&&isText(p.debt_id)&&isText(p.paid_at)&&isFinite(p.amount);});
+      if(!ok)throw new Error();
+    }catch(e){return toast('الملف مش نسخة احتياطية سليمة لديوني',true);}
+    confirmBox('استرجاع نسخة','رح تستبدل كل البيانات الحالية بمحتوى النسخة ('+peopleCount(data.Users.length)+'). متأكد؟','استرجاع',function(){
+      var settings={};
+      (data.Settings||[]).forEach(function(x){settings[x.key]=x.value;});
+      DB={users:data.Users,debts:data.Debts,payments:data.Payments,settings:settings};
+      normalizeDb();saveLocal();setState(localState());closeModal();render(false);
+      toast('تم استرجاع النسخة');
+    });
+  };
+  reader.readAsText(file);
 }
 function mutate(fn,args,message,after){
   server(fn,args,function(data){
     setState(data.state||localState());
     if(message)toast(message);
     if(after)after(data.result);else render(true);
-    updateSyncUI();
   },function(message2){toast(message2,true);});
 }
 function setState(state){
@@ -871,7 +782,7 @@ function render(keepScroll){
     content.classList.add(tabIndex>lastTabIndex?'slide-next':'slide-prev');
   }
   lastTabIndex=tabIndex;
-  icons();updateSyncUI();updateTopIcons();
+  icons();dropMenus();updateSyncUI();updateTopIcons();
   if(keepScroll)window.scrollTo(0,y);
   else window.scrollTo(0,0);
 }
@@ -886,6 +797,7 @@ function drawNav(){
   $('#lateCount').hidden=!late;
   $('#quickbar').hidden=route.name!=='user';
 }
+function peopleCount(n){return n===1?'شخص واحد':n===2?'شخصين':n>=3&&n<=10?n+' أشخاص':n+' شخص';}
 function byName(a,b){return a.user.full_name.localeCompare(b.user.full_name,'ar');}
 function personRow(p){
   var u=p.user;
@@ -938,14 +850,14 @@ function viewHome(){
   var recent=allEntries().slice(0,5);
   var total=Math.max(1,cents(t.owed)+cents(t.owe));
   var inPct=Math.round(cents(t.owed)/total*100);
-  var card='<section class="summary"><div class="cap">إجمالي الدفتر بالشيكل · '+V.active.length+' أشخاص</div>'+
+  var card='<section class="summary"><div class="cap">إجمالي الدفتر بالشيكل · '+peopleCount(V.active.length)+'</div>'+
     '<div class="split">'+
     '<div><span class="cap">'+icon('arrow-up-right')+'مدين لي</span><b>'+money(t.owed)+'</b></div>'+
     '<div><span class="cap">'+icon('arrow-down-left')+'مدين عليّ</span><b>'+money(t.owe)+'</b></div></div>'+
-    '<div class="balance-bar"><span class="in" style="width:'+inPct+'%"></span><span class="out" style="width:'+(100-inPct)+'%"></span></div></section>';
+    '<div class="balance-bar"><span class="in" style="width:'+inPct+'%"></span><span class="out" style="width:'+(cents(t.owed)+cents(t.owe)?100-inPct:0)+'%"></span></div></section>';
   if(!V.active.length)return card+welcomeCard();
   var insights='<div class="insight-strip">'+
-    '<a class="insight" href="#people">'+icon('users')+'<b>'+V.active.length+'</b><span>أشخاص</span></a>'+
+    '<a class="insight" href="#people">'+icon('users')+'<b>'+V.active.length+'</b><span>'+(V.active.length===1?'شخص':'أشخاص')+'</span></a>'+
     '<a class="insight" href="#due">'+icon('clock')+'<b>'+openCount+'</b><span>قيود مفتوحة</span></a>'+
     '<a class="insight" href="#due">'+icon('triangle-alert')+'<b class="'+(late.length?'neg':'')+'">'+late.length+'</b><span>متأخرة</span></a></div>';
   var alert=late.length?'<div class="alert">'+icon('triangle-alert')+'<span>'+late.length+
@@ -1001,6 +913,11 @@ function closeSelects(){
   Array.prototype.forEach.call(document.querySelectorAll('.cselect.open'),function(el){el.classList.remove('open');});
   Array.prototype.forEach.call(document.querySelectorAll('.cselect-menu.open'),function(el){el.classList.remove('open','up');});
 }
+function dropMenus(){
+  Array.prototype.forEach.call(document.querySelectorAll('body>.cselect-menu, body>.cdate-menu'),function(m){
+    if(!m._wrap.isConnected)m.remove();
+  });
+}
 function closeDates(){
   Array.prototype.forEach.call(document.querySelectorAll('.cdate.open'),function(el){el.classList.remove('open');});
   Array.prototype.forEach.call(document.querySelectorAll('.cdate-menu.open'),function(el){el.classList.remove('open','up');});
@@ -1055,7 +972,7 @@ function setDateValue(wrap,value){
 }
 function viewPeople(){
   if(!V.active.length)return welcomeCard();
-  var head='<div class="people-head"><div><h2>الأشخاص</h2><p>'+V.active.length+' شخص بالدفتر</p></div>'+
+  var head='<div class="people-head"><div><h2>الأشخاص</h2><p>'+peopleCount(V.active.length)+' بالدفتر</p></div>'+
     '<button class="btn primary add-person-btn" data-act="person-new">'+icon('user-plus')+'إضافة شخص</button></div>';
   return head+'<div class="toolbar"><div class="search">'+icon('search')+
     '<input class="input" id="search" type="search" placeholder="ابحث بالاسم أو الهاتف" value="'+esc(filters.q)+'"></div>'+
@@ -1132,7 +1049,7 @@ function viewActivity(){
     (list.length>200?'<p class="muted small">تظهر أحدث 200 حركة. بقية الحركات في صفحة كل شخص.</p>':'');
 }
 function viewSettings(){
-  var st=S.settings,mode=store('diyoni.mode')||st.mode,palette=store('diyoni.palette')||st.palette,cfg=syncConfig();
+  var st=S.settings,mode=store('diyoni.mode')||st.mode,palette=store('diyoni.palette')||st.palette;
   var row=function(label,hint,control){return '<div class="setting"><div><b>'+label+'</b><div class="muted small">'+hint+'</div></div>'+control+'</div>';};
   var archived=V.list.filter(function(p){return p.user.is_archived&&!p.user.deleted_at;});
   var trash=V.deleted.length?V.deleted.map(function(p){
@@ -1183,7 +1100,7 @@ function viewSettings(){
     }).join('')+'</div></div></section>'+
     '<section class="card"><div class="card-head"><h2>البيانات</h2></div>'+
     row('نسخة احتياطية','ملف JSON بكل البيانات','<button class="btn" data-act="backup">'+icon('database')+'تنزيل النسخة</button>')+
-    (S.canMigrate?row('ترحيل البيانات القديمة','من ورقة "الحركات"، مرة واحدة فقط','<button class="btn" data-act="migrate">'+icon('import')+'ترحيل الآن</button>'):'')+
+    row('استرجاع نسخة','من ملف JSON نزّلته قبل','<label class="btn">'+icon('import')+'اختيار الملف<input type="file" id="restoreFile" accept=".json,application/json" hidden></label>')+
     '</section>'+
     '<section class="card"><div class="card-head"><h2>سلة محذوفات الحسابات</h2>'+badge(V.deleted.length+'')+'</div>'+trash+'</section>'+
     '<section class="card"><div class="card-head"><h2>محفوظات العمليات</h2>'+badge(archiveOps.length+'')+'</div>'+opsArchive+'</section>'+
@@ -1192,6 +1109,7 @@ function viewSettings(){
 function closeModal(){
   closeSelects();closeDates();
   $('#modalRoot').innerHTML='';
+  dropMenus();
   document.body.classList.remove('modal-open');
   if(pendingRender){pendingRender=false;render(true);}
 }
@@ -1352,8 +1270,11 @@ function base64Bytes(dataUrl){
 function makePdf(){
   var pageW=595,pageH=842,margin=24,imgW=pageW-margin*2,scale=imgW/exportCanvas.width;
   var sliceH=Math.floor((pageH-margin*2)/scale),pages=[];
-  for(var top=0;top<exportCanvas.height;top+=sliceH){
-    var h=Math.min(sliceH,exportCanvas.height-top),part=document.createElement('canvas');
+  for(var top=0,h=0;top<exportCanvas.height;top+=h){
+    h=Math.min(sliceH,exportCanvas.height-top);
+    /* كل سطر 64 بكسل، وأول فاصل عند 327 */
+    if(top+h<exportCanvas.height)h=327+Math.floor((top+sliceH-327)/64)*64-top;
+    var part=document.createElement('canvas');
     part.width=exportCanvas.width;part.height=h;
     var ctx=part.getContext('2d');
     ctx.fillStyle='#ffffff';ctx.fillRect(0,0,part.width,part.height);
@@ -1415,12 +1336,7 @@ var actions={
   entry:function(direction){entryForm(route.id,direction);},
   back:function(){go('people');},
   close:closeModal,
-  'sync-now':function(){syncNow(true);},
-  'save-sync':function(){
-    store('diyoni.syncUrl',$('#syncUrl').value.trim());
-    store('diyoni.syncToken',$('#syncToken').value.trim());
-    syncError='';updateSyncUI();syncNow(true);
-  },
+  'sync-now':function(){if(window.DiyoniSync)window.DiyoniSync.now();},
   'clear-filters':function(){filters={q:'',dir:'all',status:'all',sort:'balance'};render(true);},
   'select-toggle':function(id,el){
     var wrap=el.closest('.cselect'),wasOpen=wrap.classList.contains('open');
@@ -1502,7 +1418,7 @@ var actions={
   },
   settle:function(id){
     var p=V.map[id];
-    confirmBox('تسوية الحساب','سيُسجَّل قيد بقيمة '+fmt(p.balance)+' ₪ ليصبح الرصيد صفراً.','تسوية',function(){
+    confirmBox('تسوية الحساب','سيُسجَّل قيد بقيمة '+secret(p.balance)+' ₪ ليصبح الرصيد صفراً.','تسوية',function(){
       mutate('saveDebt',[{user_id:id,direction:p.balance>0?'i_owe':'owed_to_me',
         principal_amount:Math.abs(p.balance),title:'تسوية الحساب',date:S.today}],'تمت تسوية الحساب بنجاح',
         function(){closeModal();render(true);});
@@ -1533,13 +1449,6 @@ var actions={
       download('diyoni-backup-'+S.today+'.json',JSON.stringify(data,null,2),'application/json');
       toast('تم تجهيز النسخة الاحتياطية بنجاح');
     });
-  },
-  migrate:function(){
-    confirmBox('ترحيل البيانات','سيتم نقل ورقة "الحركات" إلى التطبيق. العملية تُنفّذ مرة واحدة فقط.','ترحيل',function(){
-      server('runMigration',[],function(res){
-        closeModal();setState(localState());render(false);toast(res.message);
-      },function(message){toast(message,true);});
-    });
   }
 };
 document.addEventListener('click',function(ev){
@@ -1560,6 +1469,10 @@ document.addEventListener('input',function(ev){
   }
 });
 document.addEventListener('change',function(ev){
+  if(ev.target.id==='restoreFile'){
+    if(ev.target.files[0])restoreBackup(ev.target.files[0]);
+    ev.target.value='';return;
+  }
   var key=ev.target.dataset.filter;
   if(!key)return;
   filters[key]=ev.target.value;
@@ -1576,11 +1489,6 @@ document.addEventListener('scroll',function(ev){
   closeSelects();closeDates();
 },true);
 window.addEventListener('resize',function(){closeSelects();closeDates();});
-window.addEventListener('online',function(){updateSyncUI();scheduleSync();});
-window.addEventListener('offline',updateSyncUI);
-document.addEventListener('visibilitychange',function(){
-  if(document.hidden&&outbox.length)syncNow(false);
-});
 if(media.addEventListener)media.addEventListener('change',applyTheme);
 loadLocal();
 setState(localState());
@@ -1591,10 +1499,9 @@ initRouter();
 render(false);
 updateSyncUI();
 updateTopIcons();
-setTimeout(function(){syncNow(false);},2500);
-setInterval(function(){if(outbox.length)syncNow(false);},120000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
 })();
 </script>
-<script src="sheet.js?v=6"></script>
+<script src="sheet.js?v=7"></script>
 </body>
 </html>
