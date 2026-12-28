@@ -1,4 +1,6 @@
 // ربط بشيت - ديوني
+if('serviceWorker' in navigator)navigator.serviceWorker.getRegistrations().then(rs=>rs.forEach(r=>r.unregister()));
+if(window.caches)caches.keys().then(ks=>ks.forEach(k=>caches.delete(k)));
 const G_CLIENT='880782127672-555oe2e70br3hisiqb6fg6h8ir232qhp.apps.googleusercontent.com';
 const G_KEY='AIzaSyCMpju3KePsyf_s5Rg9uFKXtJHqppoYTAo';
 const G_APP='880782127672';
@@ -33,6 +35,36 @@ function gSnapshot(){
     if(k!=='diyoni_sheet'&&k!=='diyoni.syncUrl'&&k!=='diyoni.syncToken')o[k]=localStorage.getItem(k);}
   return JSON.stringify(o);
 }
+async function gWriteTabs(){
+  const c=gCfg(); if(!c||!gToken)return;
+  let db={users:[],debts:[],payments:[]};
+  try{db=JSON.parse(localStorage.getItem('diyoni.db')||'{}');}catch(e){}
+  const nameOf=id=>{const u=(db.users||[]).find(u=>u.user_id===id);return u?u.full_name:'';};
+  const tabs={
+    'أشخاص':[['الاسم','رقم الجوال','ملاحظات']].concat((db.users||[]).filter(u=>!u.deleted_at).map(u=>[u.full_name||'',u.phone||'',u.notes||''])),
+    'ديون':[['الشخص','المبلغ','التاريخ','ملاحظات']].concat((db.debts||[]).filter(d=>!d.deleted_at).map(d=>[nameOf(d.user_id),(d.direction==='i_owe'?-1:1)*(d.principal_amount||0),String(d.created_at||'').slice(0,10),d.title||''])),
+    'دفعات':[['الشخص','المبلغ','التاريخ']].concat((db.payments||[]).filter(p=>!p.deleted_at).map(p=>[nameOf(p.user_id),p.amount||0,p.paid_at||'']))
+  };
+  for(const t of Object.keys(tabs)){
+    await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${c.id}/values/${encodeURIComponent(t+'!A1:Z2000')}:clear`,{method:'POST',body:'{}'});
+    await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${c.id}/values/${encodeURIComponent(t+'!A1')}?valueInputOption=USER_ENTERED`,
+      {method:'PUT',body:JSON.stringify({values:tabs[t]})});
+  }
+}
+async function gFormat(id){
+  const meta=await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${id}`);
+  const reqs=[];
+  meta.sheets.forEach(s=>{
+    const sid=s.properties.sheetId;
+    reqs.push({updateSheetProperties:{properties:{sheetId:sid,rightToLeft:true,gridProperties:{frozenRowCount:1}},fields:'rightToLeft,gridProperties.frozenRowCount'}});
+    reqs.push({repeatCell:{range:{sheetId:sid,startRowIndex:0,endRowIndex:1},
+      cell:{userEnteredFormat:{backgroundColor:{red:.18,green:.37,blue:.88},
+        textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}},horizontalAlignment:'CENTER'}},
+      fields:'userEnteredFormat(backgroundColor,textFormat,horizontalAlignment)'}});
+    reqs.push({autoResizeDimensions:{dimensions:{sheetId:sid,dimension:'COLUMNS',startIndex:0,endIndex:6}}});
+  });
+  await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${id}:batchUpdate`,{method:'POST',body:JSON.stringify({requests:reqs})});
+}
 async function gPush(){
   const c=gCfg(); if(!c||!gToken)return;
   const txt=gSnapshot(),rows=[];
@@ -41,6 +73,7 @@ async function gPush(){
   await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${c.id}/values/${encodeURIComponent('بيانات!A1:A1000')}:clear`,{method:'POST',body:'{}'});
   await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${c.id}/values/${encodeURIComponent('بيانات!A1')}?valueInputOption=RAW`,
     {method:'PUT',body:JSON.stringify({values:rows})});
+  await gWriteTabs().catch(()=>{});
   gStatus('مربوط بشيت: '+c.name+' - آخر مزامنة هسا');
 }
 function gQueuePush(){clearTimeout(gPushTimer);gPushTimer=setTimeout(()=>gPush().catch(()=>gStatus('المزامنة وقفت، اربط من جديد')),1500);}
@@ -66,6 +99,7 @@ async function gSetupSheet(id){
     await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${id}/values/${encodeURIComponent(t+'!A1')}?valueInputOption=RAW`,
       {method:'PUT',body:JSON.stringify({values:[want[t]]})});
   }
+  await gFormat(id).catch(()=>{});
 }
 async function gCreate(){
   gStatus('جاري إنشاء الشيت...');
@@ -82,14 +116,19 @@ function gPick(){
   new google.picker.PickerBuilder().setDeveloperKey(G_KEY).setAppId(G_APP).setOAuthToken(gToken)
     .addView(view).setCallback(async d=>{
       if(d.action!==google.picker.Action.PICKED)return;
-      const f=d.docs[0]; gStatus('جاري ربط الشيت...');
-      await gSetupSheet(f.id);
-      gSaveCfg({id:f.id,name:f.name});
-      const has=await gPull(f.id).catch(()=>false);
-      if(has && confirm('الشيت فيه بيانات. نجيبها على هادا الجهاز؟')){
-        location.reload(); return;
-      }
-      await gPush(); gPaint();
+      const f=d.docs[0]; gStatus('جاري فحص الشيت...');
+      try{
+        const meta=await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${f.id}`);
+        const titles=meta.sheets.map(s=>s.properties.title);
+        const isDiyoni=['بيانات','أشخاص','ديون'].every(t=>titles.includes(t));
+        if(!isDiyoni){gStatus('هادا مش شيت ديوني، اختر الشيت اللي أنشأه التطبيق أو أنشئ واحد جديد');return;}
+        gSaveCfg({id:f.id,name:f.name});
+        const has=await gPull(f.id).catch(()=>false);
+        if(has && confirm('الشيت فيه بيانات. نجيبها على هادا الجهاز؟ (رح تستبدل بيانات الجهاز)')){
+          location.reload(); return;
+        }
+        await gPush(); gPaint();
+      }catch(e){gStatus('ما قدرنا نوصل للشيت، جرّب كمان مرة');}
     }).build().setVisible(true);
 }
 function gPaint(){
