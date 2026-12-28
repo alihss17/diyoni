@@ -629,7 +629,7 @@ function applyLocal(fn,args){
 }
 function isEmbedded(){return !!(window.google&&google.script&&google.script.run);}
 function syncConfig(){return {url:store('diyoni.syncUrl')||'',token:store('diyoni.syncToken')||''};}
-function syncReady(){var c=syncConfig();return isEmbedded()||!!(c.url&&c.token);}
+function syncReady(){return false;}
 function syncStatusText(){
   if(isEmbedded()){
     if(syncing)return 'جاري المزامنة...'+(outbox.length?' وباقي '+outbox.length+' تعديل':'');
