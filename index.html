@@ -6,6 +6,8 @@
 <title>ديوني</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#2f5fe0">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <style>
 :root{--bg:#f0f2f7;--surface:#fff;--surface-2:#eef1f7;--line:#e3e8f1;--text:#0e1626;--muted:#667085;--accent:#2f5fe0;--accent-dark:#2449ad;--accent-soft:#e8eefc;--on-accent:#fff;--pos:#0f8a5f;--pos-soft:#e2f4ec;--neg:#cc3d4a;--neg-soft:#fce9eb;--warn:#a86200;--warn-soft:#fdf0d8;--shadow:0 1px 6px rgba(20,35,80,.05);--shadow-lg:0 22px 54px rgba(15,28,70,.22);--overlay:rgba(10,16,36,.46);--av0:#5b7fb8;--av1:#4d8a80;--av2:#7d6ba8;--av3:#a8765c;--av4:#9c647e;--av5:#6d8560;--av6:#64748c;--av7:#97804f;--on-avatar:#fff;--r:22px;--r-s:15px;--spring:cubic-bezier(.25,1.25,.4,1);--ease:cubic-bezier(.25,.8,.3,1)}
 body[data-mode="dark"]{--bg:#0c111d;--surface:#141b2a;--surface-2:#1c2538;--line:#26324a;--text:#e9edf7;--muted:#94a1ba;--accent:#7196ff;--accent-dark:#4a6fd4;--accent-soft:#1b2a52;--on-accent:#081020;--pos:#3ecf95;--pos-soft:#103128;--neg:#ff7b86;--neg-soft:#391b23;--warn:#f0b354;--warn-soft:#36280e;--shadow:0 1px 6px rgba(0,0,0,.25);--shadow-lg:0 22px 54px rgba(0,0,0,.6);--overlay:rgba(0,0,0,.64)}
@@ -401,7 +403,6 @@ function store(key,value){
 function pad(n){return ('0'+n).slice(-2);}
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
 function nowIso(){var d=new Date();return todayStr()+'T'+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());}
-function uid(prefix){return prefix+'-'+Math.random().toString(36).slice(2,8)+Date.now().toString(36);}
 function formatLocalId(prefix,n){return prefix+'-'+(n<10?'0'+n:n);}
 function nextLocalId(prefix,rows,key){
   var max=0;
@@ -409,8 +410,9 @@ function nextLocalId(prefix,rows,key){
   return formatLocalId(prefix,max+1);
 }
 function clone(obj){return JSON.parse(JSON.stringify(obj));}
+function toAsciiDigits(s){return String(s||'').replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632;}).replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-1776;});}
 function phoneParts(phone){
-  var digits=String(phone||'').replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632;}).replace(/\D/g,'');
+  var digits=toAsciiDigits(phone).replace(/\D/g,'');
   if(digits.indexOf('970')===0||digits.indexOf('972')===0)return {prefix:digits.slice(0,3),number:digits.slice(3)};
   if(digits.charAt(0)==='0')return {prefix:'970',number:digits.slice(1)};
   return {prefix:'970',number:digits};
@@ -443,17 +445,19 @@ function remapLocalIds(){
     }).forEach(function(r,i){map[r[key]]=formatLocalId(prefix,i+1);});
     return map;
   };
-  var userMap=build(DB.users,'user_id','sh'),debtMap=build(DB.debts,'debt_id','din'),payMap=build(DB.payments,'payment_id','df');
+  var userMap=build(DB.users,'user_id','sh');
+  var debtMap=build(DB.debts,'debt_id','din');
+  var payMap=build(DB.payments,'payment_id','df');
   var changed=false;
-  DB.users.forEach(function(u){if(u.user_id!==userMap[u.user_id]){u.user_id=userMap[u.user_id];changed=true;}});
+  DB.users.forEach(function(u){var m=userMap[u.user_id];if(m&&u.user_id!==m){u.user_id=m;changed=true;}});
   DB.debts.forEach(function(d){
-    if(d.debt_id!==debtMap[d.debt_id]){d.debt_id=debtMap[d.debt_id];changed=true;}
-    if(userMap[d.user_id]&&d.user_id!==userMap[d.user_id]){d.user_id=userMap[d.user_id];changed=true;}
+    var dm=debtMap[d.debt_id];if(dm&&d.debt_id!==dm){d.debt_id=dm;changed=true;}
+    var um=userMap[d.user_id];if(um&&d.user_id!==um){d.user_id=um;changed=true;}
   });
   DB.payments.forEach(function(p){
-    if(p.payment_id!==payMap[p.payment_id]){p.payment_id=payMap[p.payment_id];changed=true;}
-    if(debtMap[p.debt_id]&&p.debt_id!==debtMap[p.debt_id]){p.debt_id=debtMap[p.debt_id];changed=true;}
-    if(userMap[p.user_id]&&p.user_id!==userMap[p.user_id]){p.user_id=userMap[p.user_id];changed=true;}
+    var pm=payMap[p.payment_id];if(pm&&p.payment_id!==pm){p.payment_id=pm;changed=true;}
+    var dm=debtMap[p.debt_id];if(dm&&p.debt_id!==dm){p.debt_id=dm;changed=true;}
+    var um=userMap[p.user_id];if(um&&p.user_id!==um){p.user_id=um;changed=true;}
   });
   if(changed)saveLocal();
 }
@@ -509,10 +513,7 @@ function localState(){
     settings:clone(DB.settings),today:todayStr()};
 }
 function parseAmount(v){
-  var s=String(v===undefined||v===null?'':v)
-    .replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632;})
-    .replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-1776;})
-    .replace(/٫/g,'.').replace(/[,٬\s]/g,'');
+  var s=toAsciiDigits(v).replace(/٫/g,'.').replace(/[,٬\s]/g,'');
   var n=Math.round(Number(s)*100)/100;
   if(!(n>0))throw new Error('أدخل مبلغاً صحيحاً أكبر من صفر');
   return n;
@@ -1151,7 +1152,7 @@ function personForm(u){
       input('phone_number',parts.number,'type="tel" inputmode="numeric" maxlength="10" placeholder="59xxxxxxx"')+'</span>',true)+
     field('ملاحظات','<textarea class="input" name="notes" rows="2" maxlength="500">'+esc(u.notes)+'</textarea>',true),
     function(data){
-      var number=String(data.phone_number||'').replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632;}).replace(/\D/g,'').replace(/^0+/,'');
+      var number=toAsciiDigits(data.phone_number||'').replace(/\D/g,'').replace(/^0+/,'');
       mutate('savePerson',[{user_id:u.user_id||'',full_name:data.full_name,phone:number?'+'+data.phone_prefix+number:'',notes:data.notes}],
         u.user_id?'تم حفظ التعديلات بنجاح':'تمت إضافة الشخص بنجاح',
         function(res){closeModal();if(u.user_id)render(true);else go('user/'+res.id);});
@@ -1314,7 +1315,7 @@ function makePdf(){
 function whatsapp(p){
   var u=p.user;
   if(!u.phone)return toast('أضف رقم هاتف لهذا الشخص أولاً',true);
-  var phone=u.phone.replace(/\D/g,''),amount=fmt(p.balance)+' ₪';
+  var phone=toAsciiDigits(u.phone).replace(/\D/g,''),amount=fmt(p.balance)+' ₪';
   var text='مرحباً '+u.full_name+'،\n'+(p.balance>0?'للتذكير، الرصيد المستحق عليك هو '+amount+'.':
     p.balance<0?'للعلم، الرصيد المستحق لك عندي هو '+amount+'.':'حسابنا متوازن ولا يوجد رصيد مستحق.')+'\nوشكراً.';
   var a=document.createElement('a');
@@ -1393,7 +1394,9 @@ var actions={
       mutate('deletePerson',[id],'راح الحساب لسلة المحذوفات',function(){closeModal();go('people');});
     });
   },
-  'restore-person':function(id){mutate('restorePerson',[id],'تم استرجاع الحساب بنجاح');},
+  'restore-person':function(id){
+    mutate('restorePerson',[id],'تم استرجاع الحساب بنجاح');
+  },
   'purge-person':function(id){
     var p=V.map[id];
     confirmBox('حذف نهائي','سيُحذف «'+p.user.full_name+'» وكل عملياته نهائياً وما في رجعة. متأكد؟','حذف نهائي',function(){
@@ -1439,104 +1442,105 @@ var actions={
   whatsapp:function(id){whatsapp(V.map[id]);},
   export:function(id){exportForm(V.map[id]);},
   'export-image':function(){
-    canvasBlob('image/png').then(function(blob){
-      if(!blob)return toast('تعذر إنشاء الصورة',true);
-      downloadBlob(exportName+'.png',blob);
-      toast('تم حفظ الصورة');
-    });
+    canvasBlob('image/png').then(function(blob){downloadBlob(exportName+'.png',blob);});
   },
   'export-pdf':function(){
-    try{
-      downloadBlob(exportName+'.pdf',makePdf());
-      toast('تم حفظ ملف PDF');
-    }catch(e){toast('تعذر إنشاء ملف PDF',true);}
+    try{downloadBlob(exportName+'.pdf',makePdf());}
+    catch(e){toast('تعذّر إنشاء ملف PDF',true);}
   },
   'export-share':function(){
     canvasBlob('image/png').then(function(blob){
-      if(!blob)return toast('تعذر إنشاء الصورة',true);
-      var file=null;
-      try{file=new File([blob],exportName+'.png',{type:'image/png'});}catch(e){}
-      if(navigator.canShare&&file&&navigator.canShare({files:[file]})){
+      var file=new File([blob],exportName+'.png',{type:'image/png'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){
         navigator.share({files:[file],title:exportName}).catch(function(){});
-      }else if(navigator.share){
-        navigator.share({title:exportName,text:'كشف حساب من ديوني'}).catch(function(){});
       }else{
         downloadBlob(exportName+'.png',blob);
-        toast('المشاركة غير مدعومة، تم حفظ الصورة');
+        toast('تم تنزيل الصورة (المشاركة غير مدعومة على هذا الجهاز)');
       }
     });
   },
   backup:function(){
     server('getBackup',[],function(data){
-      download('diyoni-backup-'+todayStr()+'.json',JSON.stringify(data,null,2),'application/json');
+      download('diyoni-backup-'+S.today+'.json',JSON.stringify(data,null,2),'application/json');
       toast('تم تنزيل النسخة الاحتياطية');
-    },function(message){toast(message,true);});
+    });
   }
 };
-function mountSync(){
-  var box=document.querySelector('.sync-box');
-  if(!box)return;
-  if(window.DiyoniSync&&typeof window.DiyoniSync.mount==='function'){
-    try{window.DiyoniSync.mount(box);return;}catch(e){}
+function closestAct(el){
+  while(el&&el!==document){
+    if(el.dataset&&el.dataset.act)return el;
+    el=el.parentElement;
   }
-  box.innerHTML='<p class="muted small">المزامنة السحابية غير مفعّلة. بياناتك محفوظة محلياً على هذا الجهاز، وتقدر تنزّل نسخة احتياطية من الأسفل.</p>';
+  return null;
 }
 document.addEventListener('click',function(ev){
-  var t=ev.target;
-  if(!t||!t.closest)return;
-  var el=t.closest('[data-act]');
-  if(el){
-    var act=el.dataset.act;
-    if(actions[act]){ev.preventDefault();actions[act](el.dataset.id,el);}
-  }
-  if(t.classList&&t.classList.contains('modal'))closeModal();
-  if(!t.closest('.cselect, .cselect-menu, .cdate, .cdate-menu')){closeSelects();closeDates();}
-});
-document.addEventListener('input',function(ev){
-  var t=ev.target;
-  if(t&&t.id==='search'){
-    filters.q=t.value;
-    var list=document.getElementById('peopleList');
-    if(list){list.innerHTML=peopleRows();icons();}
+  var el=closestAct(ev.target);
+  if(!el)return;
+  var act=el.dataset.act,id=el.dataset.id;
+  if(actions[act]){
+    if(el.tagName==='A'&&el.getAttribute('href'))return;
+    ev.preventDefault();
+    actions[act](id,el);
   }
 });
 document.addEventListener('change',function(ev){
-  var t=ev.target;
-  if(!t)return;
-  if(t.dataset&&t.dataset.filter){
-    filters[t.dataset.filter]=t.value;
-    var list=document.getElementById('peopleList');
-    if(list){list.innerHTML=peopleRows();icons();}
+  var el=ev.target;
+  if(el.id==='restoreFile'&&el.files&&el.files[0]){
+    restoreBackup(el.files[0]);
+    el.value='';
+    return;
   }
-  if(t.id==='restoreFile'&&t.files&&t.files[0]){
-    restoreBackup(t.files[0]);t.value='';
-  }
-});
-document.addEventListener('keydown',function(ev){
-  if(ev.key==='Escape'){
-    if(document.querySelector('#modalRoot .modal'))closeModal();
-    else{closeSelects();closeDates();}
+  if(el.dataset&&el.dataset.filter){
+    filters[el.dataset.filter]=el.value;
+    if(route.name==='people'){
+      var listEl=$('#peopleList');
+      if(listEl)listEl.innerHTML=peopleRows();
+      icons();
+    }
   }
 });
-window.addEventListener('scroll',function(){
-  if(document.querySelector('.cselect.open, .cdate.open')){closeSelects();closeDates();}
-},{passive:true});
-window.addEventListener('resize',function(){
-  if(document.querySelector('.cselect.open, .cdate.open')){closeSelects();closeDates();}
+document.addEventListener('input',function(ev){
+  var el=ev.target;
+  if(el.id==='search'){
+    filters.q=el.value;
+    var listEl=$('#peopleList');
+    if(listEl)listEl.innerHTML=peopleRows();
+    icons();
+    var s=$('#search');
+    if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length);}
+  }
 });
-if(media&&media.addEventListener)media.addEventListener('change',function(){applyTheme();});
-else if(media&&media.addListener)media.addListener(function(){applyTheme();});
+media.addEventListener('change',function(){
+  if((store('diyoni.mode')||(S&&S.settings.mode)||'system')==='system')applyTheme();
+});
 window.addEventListener('online',updateSyncUI);
 window.addEventListener('offline',updateSyncUI);
-(function init(){
+window.addEventListener('storage',function(ev){
+  if(ev.key==='diyoni.db'&&ev.newValue){
+    try{DB=JSON.parse(ev.newValue);normalizeDb();setState(localState());render(true);}catch(e){}
+  }
+});
+function mountSync(){
+  var box=$('.sync-box');
+  if(!box)return;
+  if(!window.DiyoniSync){
+    box.innerHTML='<p class="muted small">المزامنة السحابية غير مفعّلة في هذه النسخة. البيانات محفوظة محلياً على هذا الجهاز، وتقدر تنزّل نسخة احتياطية من قسم البيانات.</p>';
+    return;
+  }
+  window.DiyoniSync.render(box);
+}
+function init(){
   loadLocal();
-  setState(localState());
   if(store('diyoni.private')==='1')document.body.classList.add('private');
   applyTheme();
+  setState(localState());
   initRouter();
   render(false);
+  if(window.DiyoniSync&&window.DiyoniSync.init)window.DiyoniSync.init();
   updateSyncUI();
-})();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);
+else init();
 })();
 </script>
 </body>
