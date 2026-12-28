@@ -106,6 +106,50 @@ function applyRemote(remote){
   location.reload();
 }
 
+/* تنسيق أوراق العرض */
+const FMT=2;
+const rgb=h=>({red:parseInt(h.slice(1,3),16)/255,green:parseInt(h.slice(3,5),16)/255,blue:parseInt(h.slice(5,7),16)/255});
+const NAVY='#14233c',GOLD='#e8c77a',CREAM='#faf6ec',LINE='#e4d9bd';
+const WIDTHS={'أشخاص':[230,180,340],'ديون':[230,160,140,340],'دفعات':[230,160,140]};
+async function gFormat(id,tabs){
+  const meta=await gApi(`${API}/${id}`);
+  const reqs=[];
+  meta.sheets.forEach(s=>{
+    const title=s.properties.title,sid=s.properties.sheetId;
+    /* ورقة البيانات الخام للتطبيق بس */
+    if(title==='بيانات'){reqs.push({updateSheetProperties:{properties:{sheetId:sid,hidden:true},fields:'hidden'}});return;}
+    const widths=WIDTHS[title];
+    if(!widths)return;
+    const cols=widths.length,rows=tabs[title].length;
+    const area=(from,to,c0,c1)=>({sheetId:sid,startRowIndex:from,endRowIndex:to,startColumnIndex:c0||0,endColumnIndex:c1||cols});
+    const paint=(range,format,fields)=>reqs.push({repeatCell:{range,cell:{userEnteredFormat:format},fields}});
+    const height=(from,to,pixelSize)=>reqs.push({updateDimensionProperties:{range:{sheetId:sid,dimension:'ROWS',startIndex:from,endIndex:to},properties:{pixelSize},fields:'pixelSize'}});
+    (s.bandedRanges||[]).forEach(b=>reqs.push({deleteBanding:{bandedRangeId:b.bandedRangeId}}));
+    reqs.push({updateSheetProperties:{properties:{sheetId:sid,rightToLeft:true,tabColorStyle:{rgbColor:rgb(NAVY)},
+      gridProperties:{frozenRowCount:1,hideGridlines:true}},
+      fields:'rightToLeft,tabColorStyle,gridProperties.frozenRowCount,gridProperties.hideGridlines'}});
+    reqs.push({repeatCell:{range:{sheetId:sid},cell:{},fields:'userEnteredFormat'}});
+    reqs.push({updateBorders:{range:{sheetId:sid},top:{style:'NONE'},bottom:{style:'NONE'},left:{style:'NONE'},right:{style:'NONE'},innerHorizontal:{style:'NONE'},innerVertical:{style:'NONE'}}});
+    widths.forEach((pixelSize,i)=>reqs.push({updateDimensionProperties:{range:{sheetId:sid,dimension:'COLUMNS',startIndex:i,endIndex:i+1},properties:{pixelSize},fields:'pixelSize'}}));
+    paint(area(0,1),{textFormat:{fontFamily:'Cairo',fontSize:13,bold:true,foregroundColor:rgb(GOLD)},
+      horizontalAlignment:'CENTER',verticalAlignment:'MIDDLE'},'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment)');
+    height(0,1,44);
+    reqs.push({addBanding:{bandedRange:{range:area(0,Math.max(rows,2)),
+      rowProperties:{headerColor:rgb(NAVY),firstBandColor:rgb('#ffffff'),secondBandColor:rgb(CREAM)}}}});
+    const line={style:'SOLID',color:rgb(LINE)};
+    reqs.push({updateBorders:{range:area(0,Math.max(rows,2)),top:line,bottom:line,left:line,right:line,innerHorizontal:line,innerVertical:line}});
+    if(rows>1){
+      paint(area(1,rows),{textFormat:{fontFamily:'Cairo',fontSize:12,foregroundColor:rgb(NAVY)},
+        horizontalAlignment:'CENTER',verticalAlignment:'MIDDLE',wrapStrategy:'WRAP'},
+        'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment,wrapStrategy)');
+      height(1,rows,34);
+      /* المبلغ: أخضر إلك وأحمر عليك */
+      if(title!=='أشخاص')paint(area(1,rows,1,2),{numberFormat:{type:'NUMBER',pattern:'[Color10]#,##0.00 "₪";[Red]-#,##0.00 "₪"'},
+        textFormat:{fontFamily:'Cairo',fontSize:12,bold:true}},'userEnteredFormat(numberFormat,textFormat)');
+    }
+  });
+  await gApi(`${API}/${id}:batchUpdate`,{method:'POST',body:JSON.stringify({requests:reqs})});
+}
 async function gWriteTabs(id){
   const db=localData();
   const users=(db.users||[]).filter(u=>!u.deleted_at);
@@ -122,6 +166,7 @@ async function gWriteTabs(id){
     /* RAW: رقم الجوال بيضل نص، وما بتتنفذ أي معادلة */
     await gApi(`${API}/${id}/values/${range(t+'!A1')}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:tabs[t]})});
   }
+  await gFormat(id,tabs);
 }
 async function gWrite(){
   const c=gCfg(),before=changes;
@@ -135,7 +180,8 @@ async function gWrite(){
   const now=gCfg();
   if(!now||now.id!==c.id)return;
   now.rev=o.__rev;now.dirty=changes!==before;gSaveCfg(now);
-  await gWriteTabs(c.id).catch(()=>{lastError='البيانات انحفظت، بس أوراق العرض ما تحدثت';});
+  await gWriteTabs(c.id).then(()=>{const done=gCfg();if(done){done.fmt=FMT;gSaveCfg(done);}})
+    .catch(()=>{lastError='البيانات انحفظت، بس أوراق العرض ما تحدثت';});
 }
 
 /* المزامنة: بنقرأ الشيت أول، وما بنكتب فوق تعديلات جهاز تاني بدون سؤال */
@@ -154,7 +200,7 @@ async function gSync(){
       if(confirm('الشيت تعدّل من جهاز تاني، وعندك تعديلات هون ما انرفعت.\n\nموافق: نجيب نسخة الشيت (تعديلات هادا الجهاز بتروح)\nإلغاء: لأ')){applyRemote(remote);return;}
       if(!confirm('نكتب بيانات هادا الجهاز فوق الشيت؟ (تعديلات الجهاز التاني بتروح)')){lastError='المزامنة موقوفة، في تعارض';return;}
       await gWrite();
-    }else if(cur.dirty||!remote){
+    }else if(cur.dirty||!remote||cur.fmt!==FMT){
       await gWrite();
     }
   }catch(e){lastError='المزامنة وقفت، اضغط "مزامنة الآن"';}
@@ -183,20 +229,6 @@ async function isDiyoni(id){
   const titles=meta.sheets.map(s=>s.properties.title);
   return ['بيانات','أشخاص','ديون'].every(t=>titles.includes(t));
 }
-async function gFormat(id){
-  const meta=await gApi(`${API}/${id}`);
-  const reqs=[];
-  meta.sheets.forEach(s=>{
-    const sid=s.properties.sheetId;
-    reqs.push({updateSheetProperties:{properties:{sheetId:sid,rightToLeft:true,gridProperties:{frozenRowCount:1}},fields:'rightToLeft,gridProperties.frozenRowCount'}});
-    reqs.push({repeatCell:{range:{sheetId:sid,startRowIndex:0,endRowIndex:1},
-      cell:{userEnteredFormat:{backgroundColor:{red:.18,green:.37,blue:.88},
-        textFormat:{bold:true,foregroundColor:{red:1,green:1,blue:1}},horizontalAlignment:'CENTER'}},
-      fields:'userEnteredFormat(backgroundColor,textFormat,horizontalAlignment)'}});
-    reqs.push({autoResizeDimensions:{dimensions:{sheetId:sid,dimension:'COLUMNS',startIndex:0,endIndex:6}}});
-  });
-  await gApi(`${API}/${id}:batchUpdate`,{method:'POST',body:JSON.stringify({requests:reqs})});
-}
 async function gSetupSheet(id){
   const meta=await gApi(`${API}/${id}`);
   const have=meta.sheets.map(s=>s.properties.title);
@@ -204,12 +236,12 @@ async function gSetupSheet(id){
     'دفعات':['الشخص','المبلغ','التاريخ'],'بيانات':[]};
   const reqs=[];
   Object.keys(want).forEach(t=>{if(!have.includes(t))reqs.push({addSheet:{properties:{title:t}}});});
+  meta.sheets.forEach(s=>{if(!want[s.properties.title])reqs.push({deleteSheet:{sheetId:s.properties.sheetId}});});
   if(reqs.length)await gApi(`${API}/${id}:batchUpdate`,{method:'POST',body:JSON.stringify({requests:reqs})});
   for(const t of Object.keys(want)){
     if(!want[t].length)continue;
     await gApi(`${API}/${id}/values/${range(t+'!A1')}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:[want[t]]})});
   }
-  await gFormat(id).catch(()=>{});
 }
 async function gCreate(){
   gStatus('جاري إنشاء الشيت...');
