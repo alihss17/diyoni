@@ -131,25 +131,24 @@ function gPick(){
       }catch(e){gStatus('ما قدرنا نوصل للشيت، جرّب كمان مرة');}
     }).build().setVisible(true);
 }
-function gPaint(){
-  const box=document.querySelector('.sync-box');
-  if(!box||box.dataset.gsheet)return;
-  box.dataset.gsheet='1';
-  const c=gCfg();
-  box.innerHTML=
-    '<div class="muted small" id="gSheetStatus">'+(c?('مربوط بشيت: '+c.name):'اربط حسابك بجوجل شيت عشان بياناتك تتزامن وتضل محفوظة عندك')+'</div>'+
-    '<div class="sync-actions">'+
-    '<button type="button" class="btn primary" id="gNew">إنشاء شيت جديد</button>'+
-    '<button type="button" class="btn" id="gOld">ربط شيت موجود</button>'+
-    (c?'<button type="button" class="btn" id="gSyncNow">مزامنة هسا</button>'+
-       '<button type="button" class="btn danger" id="gUnlink">فك الربط</button>':'')+
-    '</div>';
-  box.querySelector('#gNew').onclick=()=>gAuth(()=>gCreate().catch(()=>gStatus('صار خطأ، جرّب كمان مرة')));
-  box.querySelector('#gOld').onclick=()=>gAuth(()=>gPick());
-  const s=box.querySelector('#gSyncNow');
-  if(s)s.onclick=()=>gAuth(()=>{gStatus('جاري المزامنة...');gPush().catch(()=>gStatus('صار خطأ، جرّب كمان مرة'));});
-  const u=box.querySelector('#gUnlink');
-  if(u)u.onclick=()=>{localStorage.removeItem('diyoni_sheet');delete box.dataset.gsheet;gPaint();};
+async function gConnect(){
+  gStatus('جاري البحث عن شيت ديوني عندك...');
+  const q=encodeURIComponent("name contains 'ديوني' and mimeType='application/vnd.google-apps.spreadsheet' and trashed=false");
+  const list=await gApi('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id,name)&orderBy=modifiedTime desc');
+  if(list.files&&list.files.length){
+    const f=list.files[0];
+    const meta=await gApi(`https://sheets.googleapis.com/v4/spreadsheets/${f.id}`);
+    const titles=meta.sheets.map(s=>s.properties.title);
+    if(['بيانات','أشخاص','ديون'].every(t=>titles.includes(t))){
+      gSaveCfg({id:f.id,name:f.name});
+      const has=await gPull(f.id).catch(()=>false);
+      if(has && confirm('لقينا شيتك وفيه بيانات. نجيبها على هادا الجهاز؟ (رح تستبدل بيانات الجهاز)')){
+        location.reload(); return;
+      }
+      await gPush(); gPaint(); return;
+    }
+  }
+  await gCreate();
 }
 new MutationObserver(gPaint).observe(document.body,{childList:true,subtree:true});
 document.addEventListener('click',e=>{
