@@ -106,11 +106,70 @@ function applyRemote(remote){
   location.reload();
 }
 
-/* تنسيق أوراق العرض */
-const FMT=2;
+/* ===== أوراق العرض ===== */
+const FMT=3;
 const rgb=h=>({red:parseInt(h.slice(1,3),16)/255,green:parseInt(h.slice(3,5),16)/255,blue:parseInt(h.slice(5,7),16)/255});
-const NAVY='#14233c',GOLD='#e8c77a',CREAM='#faf6ec',LINE='#e4d9bd';
-const WIDTHS={'أشخاص':[230,180,340],'ديون':[230,160,140,340],'دفعات':[230,160,140]};
+const NAVY='#14233c',GOLD='#e8c77a',CREAM='#faf6ec',LINE='#e4d9bd',GREEN='#0f7a52',RED='#b8323f',GREEN_BG='#e4f4ec',RED_BG='#fbe9eb',AMBER='#8a5a00',AMBER_BG='#fcf0d6';
+
+/* التاريخ والوقت كرقم حقيقي، عشان الترتيب والفلترة يزبطوا */
+function serial(v){
+  const m=/^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d))?)?/.exec(String(v||''));
+  return m?(Date.UTC(+m[1],m[2]-1,+m[3],+(m[4]||0),+(m[5]||0),+(m[6]||0))-Date.UTC(1899,11,30))/864e5:'';
+}
+const nowText=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;};
+const state=b=>b>0?'مدين لي':b<0?'أنا مدين له':'متوازن';
+const kind=e=>e.pay?'دفعة':e.delta>0?'زدت عليه':'نقصت منه';
+
+/* أنواع الأعمدة: t نص، d تاريخ، dt تاريخ ووقت، m مبلغ بإشارة، g أخضر، r أحمر، n عدد */
+function buildTabs(){
+  const R=window.diyoniReport();
+  const sum=(a,f)=>a.reduce((s,x)=>s+Math.round(f(x)*100),0)/100;
+  const people=R.people.slice().sort((a,b)=>Math.abs(b.balance)-Math.abs(a.balance));
+  const active=people.filter(p=>!p.archived);
+  const all=[];
+  people.forEach(p=>p.entries.forEach(e=>all.push({p,e})));
+  all.sort((a,b)=>String(b.e.date).localeCompare(a.e.date)||String(b.e.added).localeCompare(a.e.added));
+  const last=p=>p.entries.reduce((m,e)=>String(e.added)>m?String(e.added):m,'');
+
+  const table=(cols,rows)=>({cols,values:[cols.map(c=>c[0])].concat(rows)});
+  const tabs={};
+  tabs['أشخاص']=table(
+    [['الاسم',190,'t'],['رقم الجوال',150,'t'],['الرصيد',130,'m'],['الحالة',120,'t'],['مجموع ما زاد',130,'g'],['مجموع ما نقص',130,'r'],['ديون مفتوحة',110,'n'],['متأخرة',90,'n'],['عدد الحركات',110,'n'],['آخر حركة',190,'dt'],['ملاحظات',240,'t']],
+    people.map(p=>[p.name+(p.archived?' (مؤرشف)':''),p.phone,p.balance,state(p.balance),p.plus,p.minus,p.open,p.overdue,p.entries.length,serial(last(p)),p.notes]));
+  tabs['ديون']=table(
+    [['تاريخ المعاملة',130,'d'],['وقت الإضافة',190,'dt'],['الشخص',180,'t'],['النوع',110,'t'],['المبلغ',120,'m'],['المتبقي',120,'n2'],['الحالة',120,'t'],['الاستحقاق',130,'d'],['البيان',230,'t'],['ملاحظات',230,'t'],['آخر تعديل',190,'dt']],
+    all.filter(x=>!x.e.pay).map(({p,e})=>[serial(e.date),serial(e.added),p.name,kind(e),e.delta,e.remaining,e.status,serial(e.due),e.title,e.note,serial(e.updated)]));
+  tabs['دفعات']=table(
+    [['تاريخ الدفعة',130,'d'],['وقت الإضافة',190,'dt'],['الشخص',180,'t'],['المبلغ',120,'n2'],['طريقة الدفع',130,'t'],['على معاملة',230,'t'],['ملاحظة',230,'t']],
+    all.filter(x=>x.e.pay).map(({p,e})=>[serial(e.date),serial(e.added),p.name,e.amount,e.method,e.title,e.note]));
+  tabs['سجل']=table(
+    [['التاريخ',130,'d'],['وقت الإضافة',190,'dt'],['الشخص',180,'t'],['الحركة',110,'t'],['المبلغ',120,'m'],['رصيده بعدها',140,'m'],['البيان',260,'t']],
+    all.map(({p,e})=>[serial(e.date),serial(e.added),p.name,kind(e),e.delta,e.after,e.title]));
+
+  /* الملخص: كل سطر [العنوان، القيمة، النوع] */
+  const owed=sum(active.filter(p=>p.balance>0),p=>p.balance),owe=-sum(active.filter(p=>p.balance<0),p=>p.balance);
+  const rows=[['دفتر ديوني','','title'],['آخر تحديث',serial(nowText()),'dt'],
+    ['الأرصدة','','head'],['مدين لي',owed,'g'],['مدين عليّ',owe,'r'],['الصافي',Math.round((owed-owe)*100)/100,'m'],
+    ['أرقام سريعة','','head'],['عدد الأشخاص',active.length,'n'],['عدد الحركات',all.filter(x=>!x.p.archived).length,'n'],['ديون مفتوحة',sum(active,p=>p.open),'n'],['ديون متأخرة',sum(active,p=>p.overdue),'n']];
+  const top=(label,list,type)=>{rows.push([label,'','head']);if(!list.length)rows.push(['لا يوجد','','t']);list.slice(0,10).forEach(p=>rows.push([p.name,Math.abs(p.balance),type]));};
+  top('أكثر ناس عليهم إلي',active.filter(p=>p.balance>0),'g');
+  top('أكثر ناس إلهم عليّ',active.filter(p=>p.balance<0),'r');
+  tabs['ملخص']={summary:rows,cols:[['',260],['',220]],values:rows.map(r=>[r[0],r[1]])};
+  return tabs;
+}
+
+const ORDER=['ملخص','أشخاص','سجل','ديون','دفعات'];
+const PATTERNS={d:['DATE','yyyy-mm-dd'],dt:['DATE_TIME','yyyy-mm-dd  hh:mm AM/PM'],
+  m:['NUMBER','[Color10]+#,##0.00 "₪";[Red]-#,##0.00 "₪";0 "₪"'],g:['NUMBER','#,##0.00 "₪"'],r:['NUMBER','#,##0.00 "₪"'],n2:['NUMBER','#,##0.00 "₪"'],n:['NUMBER','0']};
+
+function cellStyle(type,size,bold){
+  const f={textFormat:{fontFamily:'Cairo',fontSize:size,bold:!!bold||'mgr'.includes(type),foregroundColor:rgb(type==='g'?GREEN:type==='r'?RED:NAVY)},
+    horizontalAlignment:'CENTER',verticalAlignment:'MIDDLE',wrapStrategy:'WRAP'};
+  if(PATTERNS[type])f.numberFormat={type:PATTERNS[type][0],pattern:PATTERNS[type][1]};
+  return f;
+}
+const STYLE_FIELDS='userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment,wrapStrategy,numberFormat,backgroundColor)';
+
 async function gFormat(id,tabs){
   const meta=await gApi(`${API}/${id}`);
   const reqs=[];
@@ -118,53 +177,77 @@ async function gFormat(id,tabs){
     const title=s.properties.title,sid=s.properties.sheetId;
     /* ورقة البيانات الخام للتطبيق بس */
     if(title==='بيانات'){reqs.push({updateSheetProperties:{properties:{sheetId:sid,hidden:true},fields:'hidden'}});return;}
-    const widths=WIDTHS[title];
-    if(!widths)return;
-    const cols=widths.length,rows=tabs[title].length;
-    const area=(from,to,c0,c1)=>({sheetId:sid,startRowIndex:from,endRowIndex:to,startColumnIndex:c0||0,endColumnIndex:c1||cols});
-    const paint=(range,format,fields)=>reqs.push({repeatCell:{range,cell:{userEnteredFormat:format},fields}});
-    const height=(from,to,pixelSize)=>reqs.push({updateDimensionProperties:{range:{sheetId:sid,dimension:'ROWS',startIndex:from,endIndex:to},properties:{pixelSize},fields:'pixelSize'}});
+    const tab=tabs[title];
+    if(!tab)return;
+    const cols=tab.cols.length,rows=tab.values.length;
+    const area=(r0,r1,c0,c1)=>({sheetId:sid,startRowIndex:r0,endRowIndex:r1,startColumnIndex:c0||0,endColumnIndex:c1||cols});
+    const paint=(range,format,fields)=>reqs.push({repeatCell:{range,cell:{userEnteredFormat:format},fields:fields||STYLE_FIELDS}});
+    const height=(r0,r1,pixelSize)=>reqs.push({updateDimensionProperties:{range:{sheetId:sid,dimension:'ROWS',startIndex:r0,endIndex:r1},properties:{pixelSize},fields:'pixelSize'}});
+    const line={style:'SOLID',color:rgb(LINE)},none={style:'NONE'};
+    const borders=(range,b)=>reqs.push({updateBorders:{range,top:b,bottom:b,left:b,right:b,innerHorizontal:b,innerVertical:b}});
+
     (s.bandedRanges||[]).forEach(b=>reqs.push({deleteBanding:{bandedRangeId:b.bandedRangeId}}));
-    reqs.push({updateSheetProperties:{properties:{sheetId:sid,rightToLeft:true,tabColorStyle:{rgbColor:rgb(NAVY)},
-      gridProperties:{frozenRowCount:1,hideGridlines:true}},
-      fields:'rightToLeft,tabColorStyle,gridProperties.frozenRowCount,gridProperties.hideGridlines'}});
+    (s.conditionalFormats||[]).forEach(()=>reqs.push({deleteConditionalFormatRule:{sheetId:sid,index:0}}));
+    reqs.push({unmergeCells:{range:{sheetId:sid}}});
     reqs.push({repeatCell:{range:{sheetId:sid},cell:{},fields:'userEnteredFormat'}});
-    reqs.push({updateBorders:{range:{sheetId:sid},top:{style:'NONE'},bottom:{style:'NONE'},left:{style:'NONE'},right:{style:'NONE'},innerHorizontal:{style:'NONE'},innerVertical:{style:'NONE'}}});
-    widths.forEach((pixelSize,i)=>reqs.push({updateDimensionProperties:{range:{sheetId:sid,dimension:'COLUMNS',startIndex:i,endIndex:i+1},properties:{pixelSize},fields:'pixelSize'}}));
-    paint(area(0,1),{textFormat:{fontFamily:'Cairo',fontSize:13,bold:true,foregroundColor:rgb(GOLD)},
-      horizontalAlignment:'CENTER',verticalAlignment:'MIDDLE'},'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment)');
-    height(0,1,44);
-    reqs.push({addBanding:{bandedRange:{range:area(0,Math.max(rows,2)),
-      rowProperties:{headerColor:rgb(NAVY),firstBandColor:rgb('#ffffff'),secondBandColor:rgb(CREAM)}}}});
-    const line={style:'SOLID',color:rgb(LINE)};
-    reqs.push({updateBorders:{range:area(0,Math.max(rows,2)),top:line,bottom:line,left:line,right:line,innerHorizontal:line,innerVertical:line}});
-    if(rows>1){
-      paint(area(1,rows),{textFormat:{fontFamily:'Cairo',fontSize:12,foregroundColor:rgb(NAVY)},
-        horizontalAlignment:'CENTER',verticalAlignment:'MIDDLE',wrapStrategy:'WRAP'},
-        'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment,wrapStrategy)');
-      height(1,rows,34);
-      /* المبلغ: أخضر إلك وأحمر عليك */
-      if(title!=='أشخاص')paint(area(1,rows,1,2),{numberFormat:{type:'NUMBER',pattern:'[Color10]#,##0.00 "₪";[Red]-#,##0.00 "₪"'},
-        textFormat:{fontFamily:'Cairo',fontSize:12,bold:true}},'userEnteredFormat(numberFormat,textFormat)');
+    borders({sheetId:sid},none);
+    reqs.push({updateSheetProperties:{properties:{sheetId:sid,index:ORDER.indexOf(title),rightToLeft:true,
+      tabColorStyle:{rgbColor:rgb(title==='ملخص'?GOLD:NAVY)},gridProperties:{frozenRowCount:tab.summary?0:1,hideGridlines:true}},
+      fields:'index,rightToLeft,tabColorStyle,gridProperties.frozenRowCount,gridProperties.hideGridlines'}});
+    tab.cols.forEach((c,i)=>reqs.push({updateDimensionProperties:{range:{sheetId:sid,dimension:'COLUMNS',startIndex:i,endIndex:i+1},properties:{pixelSize:c[1]},fields:'pixelSize'}}));
+
+    if(tab.summary){
+      tab.summary.forEach((row,i)=>{
+        const type=row[2];
+        if(type==='title'||type==='head'){
+          reqs.push({mergeCells:{range:area(i,i+1),mergeType:'MERGE_ALL'}});
+          const st=cellStyle('t',type==='title'?22:13,true);
+          st.textFormat.foregroundColor=rgb(GOLD);st.backgroundColor=rgb(NAVY);
+          paint(area(i,i+1),st);height(i,i+1,type==='title'?64:40);
+        }else{
+          paint(area(i,i+1,0,1),cellStyle('t',12,true));
+          paint(area(i,i+1,1,2),cellStyle(type,type==='dt'?12:15,true));
+          paint(area(i,i+1),{backgroundColor:rgb(i%2?CREAM:'#ffffff')},'userEnteredFormat.backgroundColor');
+          height(i,i+1,38);
+          borders(area(i,i+1),line);
+        }
+      });
+      return;
     }
+
+    const end=Math.max(rows,2);
+    const head=cellStyle('t',13,true);head.textFormat.foregroundColor=rgb(GOLD);
+    paint(area(0,1),head);height(0,1,46);
+    reqs.push({addBanding:{bandedRange:{range:area(0,end),rowProperties:{headerColor:rgb(NAVY),firstBandColor:rgb('#ffffff'),secondBandColor:rgb(CREAM)}}}});
+    borders(area(0,end),line);
+    reqs.push({setBasicFilter:{filter:{range:area(0,end)}}});
+    if(rows<2)return;
+    height(1,rows,36);
+    tab.cols.forEach((c,i)=>paint(area(1,rows,i,i+1),cellStyle(c[2],12),'userEnteredFormat(textFormat,horizontalAlignment,verticalAlignment,wrapStrategy,numberFormat)'));
+    /* تلوين الحالات */
+    [['مدين لي',GREEN,GREEN_BG],['أنا مدين له',RED,RED_BG],['زدت عليه',GREEN,GREEN_BG],['نقصت منه',RED,RED_BG],['دفعة',NAVY,'#e8eefc'],
+     ['مسدد',GREEN,GREEN_BG],['متأخر',RED,RED_BG],['مسدد جزئياً',AMBER,AMBER_BG],['مفتوح',AMBER,AMBER_BG]].forEach(([text,fg,bg])=>{
+      reqs.push({addConditionalFormatRule:{index:0,rule:{ranges:[area(1,rows)],booleanRule:{condition:{type:'TEXT_EQ',values:[{userEnteredValue:text}]},
+        format:{textFormat:{bold:true,foregroundColor:rgb(fg)},backgroundColor:rgb(bg)}}}}});
+    });
   });
   await gApi(`${API}/${id}:batchUpdate`,{method:'POST',body:JSON.stringify({requests:reqs})});
 }
 async function gWriteTabs(id){
-  const db=localData();
-  const users=(db.users||[]).filter(u=>!u.deleted_at);
-  const names=new Map(users.map(u=>[u.user_id,u.full_name||'']));
-  const debts=(db.debts||[]).filter(d=>!d.deleted_at&&names.has(d.user_id));
-  const debtIds=new Set(debts.map(d=>d.debt_id));
-  const tabs={
-    'أشخاص':[['الاسم','رقم الجوال','ملاحظات']].concat(users.map(u=>[u.full_name||'',u.phone||'',u.notes||''])),
-    'ديون':[['الشخص','المبلغ','التاريخ','ملاحظات']].concat(debts.map(d=>[names.get(d.user_id),(d.direction==='i_owe'?-1:1)*(d.principal_amount||0),String(d.created_at||'').slice(0,10),d.title||''])),
-    'دفعات':[['الشخص','المبلغ','التاريخ']].concat((db.payments||[]).filter(p=>!p.deleted_at&&debtIds.has(p.debt_id)).map(p=>[names.get(p.user_id),p.amount||0,p.paid_at||'']))
-  };
-  for(const t of Object.keys(tabs)){
+  const tabs=buildTabs();
+  const meta=await gApi(`${API}/${id}`);
+  const reqs=[];
+  ORDER.forEach(t=>{
+    const s=meta.sheets.find(x=>x.properties.title===t),need=tabs[t].values.length+50;
+    if(!s)reqs.push({addSheet:{properties:{title:t,gridProperties:{rowCount:Math.max(1000,need),columnCount:26}}}});
+    else if(((s.properties.gridProperties||{}).rowCount||1000)<need)
+      reqs.push({updateSheetProperties:{properties:{sheetId:s.properties.sheetId,gridProperties:{rowCount:need}},fields:'gridProperties.rowCount'}});
+  });
+  if(reqs.length)await gApi(`${API}/${id}:batchUpdate`,{method:'POST',body:JSON.stringify({requests:reqs})});
+  for(const t of ORDER){
     await gApi(`${API}/${id}/values/${range(t+'!A:Z')}:clear`,{method:'POST',body:'{}'});
     /* RAW: رقم الجوال بيضل نص، وما بتتنفذ أي معادلة */
-    await gApi(`${API}/${id}/values/${range(t+'!A1')}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:tabs[t]})});
+    await gApi(`${API}/${id}/values/${range(t+'!A1')}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:tabs[t].values})});
   }
   await gFormat(id,tabs);
 }
@@ -231,17 +314,11 @@ async function isDiyoni(id){
 }
 async function gSetupSheet(id){
   const meta=await gApi(`${API}/${id}`);
+  const want=ORDER.concat('بيانات');
   const have=meta.sheets.map(s=>s.properties.title);
-  const want={'أشخاص':['الاسم','رقم الجوال','ملاحظات'],'ديون':['الشخص','المبلغ','التاريخ','ملاحظات'],
-    'دفعات':['الشخص','المبلغ','التاريخ'],'بيانات':[]};
-  const reqs=[];
-  Object.keys(want).forEach(t=>{if(!have.includes(t))reqs.push({addSheet:{properties:{title:t}}});});
-  meta.sheets.forEach(s=>{if(!want[s.properties.title])reqs.push({deleteSheet:{sheetId:s.properties.sheetId}});});
+  const reqs=want.filter(t=>!have.includes(t)).map(t=>({addSheet:{properties:{title:t}}}));
+  meta.sheets.forEach(s=>{if(!want.includes(s.properties.title))reqs.push({deleteSheet:{sheetId:s.properties.sheetId}});});
   if(reqs.length)await gApi(`${API}/${id}:batchUpdate`,{method:'POST',body:JSON.stringify({requests:reqs})});
-  for(const t of Object.keys(want)){
-    if(!want[t].length)continue;
-    await gApi(`${API}/${id}/values/${range(t+'!A1')}?valueInputOption=RAW`,{method:'PUT',body:JSON.stringify({values:[want[t]]})});
-  }
 }
 async function gCreate(){
   gStatus('جاري إنشاء الشيت...');
