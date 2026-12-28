@@ -1,1 +1,27 @@
-{"name":"ديوني","short_name":"ديوني","lang":"ar","dir":"rtl","start_url":".","display":"standalone","background_color":"#f2f2f7","theme_color":"#2f5fe0","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
+{
+  "name": "ديوني",
+  "short_name": "ديوني",
+  "description": "دفتر ديون شخصي يعمل بدون إنترنت",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f0f2f7",
+  "theme_color": "#2f5fe0",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
