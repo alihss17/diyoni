@@ -579,7 +579,7 @@ function applyLocal(fn,args){
       if(cents(amount)<paidSum)throw new Error('المبلغ أقل من الدفعات المسجلة عليه');
     }
     var record=debt||{debt_id:input.debt_id||nextLocalId('din',DB.debts,'debt_id'),
-      user_id:userId,status:'open',created_at:date+nowIso().slice(10),deleted_at:''};
+      user_id:userId,status:'open',created_at:date+nowIso().slice(10),added_at:nowIso(),deleted_at:''};
     if(debt)record.created_at=date+String(debt.created_at).slice(10);
     Object.assign(record,{direction:input.direction,
       title:(function(t){return !t||t==='زدت عليه'||t==='نقصت منه'?(input.direction==='owed_to_me'?'زدت عليه':'نقصت منه'):t;})(cleanText(input.title,120)),
@@ -750,6 +750,19 @@ function setState(state){
     active:list.filter(function(p){return !p.user.is_archived&&!p.user.deleted_at;}),
     deleted:list.filter(function(p){return p.user.deleted_at;})};
 }
+/* بيانات جاهزة ومحسوبة لأوراق جوجل شيت */
+window.diyoniReport=function(){
+  return {today:S.today,people:V.list.filter(function(p){return !p.user.deleted_at;}).map(function(p){
+    return {name:p.user.full_name,phone:p.user.phone||'',notes:p.user.notes||'',archived:!!p.user.is_archived,
+      balance:p.balance,plus:p.plus,minus:p.minus,open:p.open,overdue:p.overdue,
+      entries:p.entries.map(function(e){
+        var r=e.ref,pay=e.type==='pay';
+        return {pay:pay,date:e.date,added:r.added_at||r.created_at,updated:r.updated_at||'',delta:e.delta,after:e.after,
+          amount:pay?r.amount:r.principal_amount,title:pay?e.debt.title:r.title,note:(pay?r.note:r.notes)||'',
+          method:pay?r.method||'':'',due:pay?'':r.due_date||'',remaining:pay?'':r.remaining,status:pay?'':STATUS[r.status][0]};
+      })};
+  })};
+};
 function totals(){
   var owed=0,owe=0;
   V.active.forEach(function(p){
@@ -1525,6 +1538,6 @@ updateTopIcons();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(function(){});
 })();
 </script>
-<script src="sheet.js?v=9"></script>
+<script src="sheet.js?v=10"></script>
 </body>
 </html>
